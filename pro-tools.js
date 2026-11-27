@@ -875,28 +875,42 @@
     else body.querySelector('.detailgrid')?.insertAdjacentHTML('afterend', proBar);
   };
 
+  function highlightOverdueCards(root) {
+    if (!root) return;
+    const now = typeof today === 'function' ? today() : '';
+    root.querySelectorAll('article.card').forEach((card) => {
+      const btnEl = card.querySelector('[data-action^="pay:"],[data-action^="loan-detail:"]');
+      if (!btnEl) return;
+      const act = btnEl.getAttribute('data-action') || '';
+      const lid = act.slice(act.indexOf(':') + 1);
+      const l = loan(lid);
+      if (!l || balance(l) <= 0.005) return;
+      const late = overdueAmount(l);
+      if (late <= 0.005) return;
+      const dates = typeof dueDates === 'function' ? dueDates(l) : [];
+      const lastDue = dates.length ? dates[dates.length - 1] : '';
+      const isExpired = Boolean(lastDue && now && lastDue < now);
+      card.classList.add(isExpired ? 'mc-card-expired' : 'mc-card-overdue');
+      if (!card.querySelector('.mc-overdue-banner')) {
+        const badgeText = isExpired
+          ? `🚨 CRÉDITO VENCIDO · Atraso: ${money(late)}`
+          : `⚠ ATRASADO · Mora acumulada: ${money(late)}`;
+        card.insertAdjacentHTML('afterbegin', `<div class="mc-overdue-banner ${isExpired ? 'expired' : ''}">${badgeText}</div>`);
+      }
+    });
+  }
+
+  const origRenderLoansPro = renderLoans;
+  renderLoans = function () {
+    origRenderLoansPro();
+    highlightOverdueCards($('#loans'));
+  };
+
   const origRenderCollectionsPro = renderCollections;
   renderCollections = function () {
     origRenderCollectionsPro();
     const root = $('#collections');
     if (!root) return;
-
-    // Botón de Ordenar Recorrido + Google Maps junto a la barra de recordatorios
-    const remBar = root.querySelector('.mc-reminder-bar');
-    if (remBar && !root.querySelector('.mc-route-order-bar')) {
-      remBar.insertAdjacentHTML(
-        'afterend',
-        `<div class="card mc-route-order-bar" style="margin-bottom:12px">
-          <div class="row">
-            <div><b>🗺 Recorrido de hoy</b><div class="sub">Ordena tus paradas y ábrelas en Maps</div></div>
-            <div class="mc-search-btns">
-              <button type="button" class="btn secondary small" data-action="mc-route-order">Ordenar</button>
-              <button type="button" class="btn ghost small" data-action="mc-open-maps-route">Maps ↗</button>
-            </div>
-          </div>
-        </div>`
-      );
-    }
 
     // Inyectar botón rápido ❖ QR Pix en cada tarjeta de Cobros
     root.querySelectorAll('article.card').forEach((card) => {
@@ -910,6 +924,8 @@
         actionsBox.insertAdjacentHTML('beforeend', `<button type="button" class="btn secondary" data-action="mc-pix-qr:${esc(lid)}">❖ QR Pix</button>`);
       }
     });
+
+    highlightOverdueCards(root);
 
     // Reordenar tarjetas según el orden de recorrido guardado
     const saved = getSavedClientOrder();
@@ -937,7 +953,7 @@
     origQuickMenuPro();
     const list = $('#modalRoot .menu-list');
     if (list) {
-      list.insertAdjacentHTML('beforeend', `${btn('❖ Generar QR Code Pix', 'mc-pix-qr:', 'menu-choice')}${btn('🗺 Ordenar recorrido diario', 'mc-route-order', 'menu-choice')}`);
+      list.insertAdjacentHTML('beforeend', `${btn('❖ Generar QR Code Pix', 'mc-pix-qr:', 'menu-choice')}`);
     }
   };
 
@@ -953,7 +969,7 @@
   };
 
   window.MiCarteraProTools = {
-    version: '4.2.1',
+    version: '4.2.2',
     crc16Ccitt,
     buildPixBrCode,
     encodeQrMatrix,

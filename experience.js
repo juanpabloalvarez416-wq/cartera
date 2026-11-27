@@ -29,7 +29,7 @@
   renderCollections=function(){
     collections();
     const root=$('#collections'),anchor=root?.querySelector('.workflow-payment-tabs');
-    anchor?.insertAdjacentHTML('afterend',guide('Por pagar y Abonado hoy: ¿qué cambia?', '<p><b>Por pagar:</b> créditos con saldo que todavía no tienen un abono registrado hoy. Incluye cuotas futuras.</p><p><b>Abonado hoy:</b> créditos con al menos un abono registrado hoy; pueden conservar saldo pendiente. Puedes añadir otro abono o eliminar uno equivocado.</p><p>Las categorías de frecuencia y la búsqueda ayudan a encontrar cada crédito. Un abono parcial no equivale a una cuota completa.</p>'));
+    /* guía de Por pagar / Abonado hoy removida en v4.2.2 */
   };
   const settings=renderSettings;
   renderSettings=function(){settings();$('#settings')?.insertAdjacentHTML('afterbegin',`<section class="mc-overview mc-release"><span class="mc-kicker">MI CARTERA · 3.5.3</span><h2>Caja clara y cobros compactos</h2><p>Saldo de Caja explicado, detalles de Cobros desplegables y colores oscuros.</p>${btn('Revisar mis datos','open-integrity','secondary')}</section>`)};
