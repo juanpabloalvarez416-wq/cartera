@@ -39,13 +39,32 @@
     return crc.toString(16).toUpperCase().padStart(4, '0');
   }
 
-  function buildPixBrCode({ pixKey, amount, merchantName = 'MI CARTERA', city = 'SAO PAULO', txid = 'MICARTERA' }) {
-    const key = String(pixKey || '').trim();
+  function normalizePixKey(raw) {
+    const k = String(raw || '').trim();
+    if (!k) return '';
+    // Email -> obligatoriamente minúsculas según especificación DICT/BCB
+    if (k.includes('@')) return k.toLowerCase();
+    // Clave aleatoria EVP (UUID) -> minúsculas
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)) return k.toLowerCase();
+    // Teléfono con + (ej. +5511999998888)
+    if (k.startsWith('+')) return '+' + k.replace(/\D/g, '');
+    // CPF o CNPJ con puntos/guiones/barras -> solo dígitos
+    if (/^[\d.\-/\s]+$/.test(k) && (k.includes('.') || k.includes('/'))) return k.replace(/\D/g, '');
+    // Teléfono con paréntesis o espacios (ej. (11) 99999-8888) -> +55 + dígitos
+    if (/^[\d()\-\s]+$/.test(k) && (k.includes('(') || k.includes(' '))) {
+      const d = k.replace(/\D/g, '');
+      return d.startsWith('55') && d.length >= 12 ? '+' + d : '+55' + d;
+    }
+    return k;
+  }
+
+  function buildPixBrCode({ pixKey, amount, merchantName = 'MI CARTERA', city = 'SAO PAULO', txid = '***' }) {
+    const key = normalizePixKey(pixKey);
     if (!key) return '';
     const mai = emvField('00', 'br.gov.bcb.pix') + emvField('01', key);
-    const name = cleanAscii(merchantName, 25) || 'MI CARTERA';
-    const cityClean = cleanAscii(city, 15) || 'BRASIL';
-    const tx = cleanAscii(txid, 25).replace(/\s+/g, '') || '***';
+    const name = (cleanAscii(merchantName, 25) || 'MI CARTERA').toUpperCase();
+    const cityClean = (cleanAscii(city, 15) || 'SAO PAULO').toUpperCase();
+    const tx = txid === '***' ? '***' : (cleanAscii(txid, 25).replace(/\s+/g, '') || '***');
     const amtNum = Number(amount);
     const amtPart = Number.isFinite(amtNum) && amtNum > 0 ? emvField('54', amtNum.toFixed(2)) : '';
 
@@ -226,7 +245,8 @@
 
     for (const r of align) {
       for (const c of align) {
-        if (isFunc[r][c]) continue;
+        // Solo omitir las 3 esquinas que coinciden con los Finder Patterns
+        if ((r <= 8 && c <= 8) || (r <= 8 && c >= size - 8) || (r >= size - 8 && c <= 8)) continue;
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
             const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
@@ -248,8 +268,10 @@
     setMod(size - 8, 8, true); // Dark module
 
     if (ver >= 7) {
-      let rem = ver;
-      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >> 11) * 0x1f25);
+      let rem = ver << 12;
+      for (let i = 17; i >= 12; i--) {
+        if ((rem >> i) & 1) rem ^= (0x1f25 << (i - 12));
+      }
       const vBits = (ver << 12) | rem;
       for (let i = 0; i < 18; i++) {
         const bit = ((vBits >> i) & 1) === 1;
@@ -259,7 +281,7 @@
       }
     }
 
-    // Colocar bits de datos con máscara 0 ((r + c) % 2 === 0)
+    // Colocar bits de datos sin máscara primero
     let bitIdx = 0;
     const totalBits = finalBytes.length * 8;
     let upward = true;
@@ -275,24 +297,69 @@
             bit = ((finalBytes[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1) === 1;
             bitIdx++;
           }
-          if ((r + c) % 2 === 0) bit = !bit; // Mask 0
           mat[r][c] = bit ? 1 : -1;
         }
       }
       upward = !upward;
     }
 
-    // Format Info para ECC-L (01) + Mask 0 (000) => 01000 => BCH + XOR 0x5412 => 0x77C4
-    const fmtBits = 0x77c4;
-    for (let i = 0; i <= 5; i++) setMod(8, i, ((fmtBits >> (14 - i)) & 1) === 1);
-    setMod(8, 7, ((fmtBits >> 8) & 1) === 1);
-    setMod(8, 8, ((fmtBits >> 7) & 1) === 1);
-    setMod(7, 8, ((fmtBits >> 6) & 1) === 1);
-    for (let i = 9; i < 15; i++) setMod(14 - i, 8, ((fmtBits >> (14 - i)) & 1) === 1);
-    for (let i = 0; i < 8; i++) setMod(8, size - 1 - i, ((fmtBits >> i) & 1) === 1);
-    for (let i = 8; i < 15; i++) setMod(size - 15 + i, 8, ((fmtBits >> i) & 1) === 1);
+    // Evaluar las 8 máscaras ISO/IEC 18004 y elegir la de menor penalización (máxima escaneabilidad)
+    const MASKS = [
+      (r, c) => (r + c) % 2 === 0,
+      (r) => r % 2 === 0,
+      (_, c) => c % 3 === 0,
+      (r, c) => (r + c) % 3 === 0,
+      (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+      (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
+      (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0,
+      (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0,
+    ];
+    // Format Info ECC-L (01) + Mask 0..7 (BCH 15,5 XOR 0x5412)
+    const FMT_L = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
 
-    return { size, mat };
+    const writeFormat = (m, fmtBits) => {
+      for (let i = 0; i <= 5; i++) m[8][i] = ((fmtBits >> (14 - i)) & 1) ? 1 : -1;
+      m[8][7] = ((fmtBits >> 8) & 1) ? 1 : -1;
+      m[8][8] = ((fmtBits >> 7) & 1) ? 1 : -1;
+      m[7][8] = ((fmtBits >> 6) & 1) ? 1 : -1;
+      for (let i = 9; i < 15; i++) m[14 - i][8] = ((fmtBits >> (14 - i)) & 1) ? 1 : -1;
+      for (let i = 0; i < 8; i++) m[8][size - 1 - i] = ((fmtBits >> i) & 1) ? 1 : -1;
+      for (let i = 8; i < 15; i++) m[size - 15 + i][8] = ((fmtBits >> i) & 1) ? 1 : -1;
+    };
+
+    const penalty = (m) => {
+      let score = 0, dark = 0;
+      for (let r = 0; r < size; r++) {
+        let runR = 1, runC = 1;
+        for (let c = 0; c < size; c++) {
+          if (m[r][c] === 1) dark++;
+          if (c > 0) {
+            if (m[r][c] === m[r][c - 1]) { runR++; if (runR === 5) score += 3; else if (runR > 5) score += 1; } else runR = 1;
+            if (m[c][r] === m[c - 1][r]) { runC++; if (runC === 5) score += 3; else if (runC > 5) score += 1; } else runC = 1;
+          }
+          if (r < size - 1 && c < size - 1 && m[r][c] === m[r][c + 1] && m[r][c] === m[r + 1][c] && m[r][c] === m[r + 1][c + 1]) score += 3;
+        }
+      }
+      const ratio = Math.abs(Math.round((dark * 100) / (size * size)) - 50);
+      score += Math.floor(ratio / 5) * 10;
+      return score;
+    };
+
+    let bestMat = null, bestScore = Infinity;
+    for (let mi = 0; mi < 8; mi++) {
+      const cand = mat.map((row, r) => {
+        const copy = new Int8Array(row);
+        for (let c = 0; c < size; c++) {
+          if (!isFunc[r][c] && MASKS[mi](r, c)) copy[c] = -copy[c];
+        }
+        return copy;
+      });
+      writeFormat(cand, FMT_L[mi]);
+      const sc = penalty(cand);
+      if (sc < bestScore) { bestScore = sc; bestMat = cand; }
+    }
+
+    return { size, mat: bestMat };
   }
 
   function drawQrOnCanvas(canvas, text, pixelSize = 240) {
@@ -372,7 +439,7 @@
         amount: amt,
         merchantName: 'MI CARTERA',
         city: 'SAO PAULO',
-        txid: l ? ('MC' + String(l.id).replace(/[^a-zA-Z0-9]/g, '').slice(0, 18)) : 'MICARTERA',
+        txid: '***',
       });
       if (codeOut) codeOut.value = currentCode;
       if (canvas && currentCode) {
@@ -886,7 +953,7 @@
   };
 
   window.MiCarteraProTools = {
-    version: '4.2.0',
+    version: '4.2.1',
     crc16Ccitt,
     buildPixBrCode,
     encodeQrMatrix,

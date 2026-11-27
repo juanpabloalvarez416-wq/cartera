@@ -1,4 +1,4 @@
-const CACHE = 'micartera-v420-revision';
+const CACHE = 'micartera-v421-revision';
 const FILES = [
   './',
   './index.html',
