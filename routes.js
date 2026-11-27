@@ -393,7 +393,7 @@
     const pack = {
       format: 'micartera.rutas.v1',
       version: 1,
-      appVersion: '3.9.4',
+      appVersion: '4.0.0',
       createdAt: new Date().toISOString(),
       activeId: registry.activeId,
       summary: { routes: registry.routes.length, clients: totalClients, loans: totalLoans, payments: totalPayments, documents: files.length },

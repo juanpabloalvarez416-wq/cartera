@@ -1,4 +1,4 @@
-const CACHE = 'micartera-v394-revision';
+const CACHE = 'micartera-v400-revision';
 const FILES = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const FILES = [
   './experience.css',
   './dark.css',
   './polish.css',
+  './redesign.css',
   './app.js',
   './parity.js',
   './documents.js',

@@ -1,15 +1,15 @@
 {
   "id": "./",
-  "name": "Mi Cartera · iPhone 3.9.4",
+  "name": "Mi Cartera · iPhone 4.0.0",
   "short_name": "Mi Cartera",
-  "description": "Mi Cartera iPhone 3.9.4 con rutas independientes, recibos por WhatsApp, simulador de créditos, exportación CSV, tema claro/oscuro, Google Maps, documentos, Drive y PIN.",
+  "description": "Mi Cartera iPhone 4.0.0 con rutas independientes, recibos por WhatsApp, simulador de créditos, exportación CSV, tema claro/oscuro, Google Maps, documentos, Drive y PIN.",
   "lang": "es",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b1220",
-  "theme_color": "#0b1220",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
   "icons": [
     {
       "src": "icon-192.png",
