@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Mi Cartera · iPhone 3.9.0",
+  "name": "Mi Cartera · iPhone 3.9.2",
   "short_name": "Mi Cartera",
-  "description": "Mi Cartera iPhone 3.9.0 con rutas independientes, recibos por WhatsApp, simulador de créditos, exportación CSV, tema claro/oscuro, Google Maps, documentos, Drive y PIN.",
+  "description": "Mi Cartera iPhone 3.9.2 con rutas independientes, recibos por WhatsApp, simulador de créditos, exportación CSV, tema claro/oscuro, Google Maps, documentos, Drive y PIN.",
   "lang": "es",
   "start_url": "./index.html",
   "scope": "./",

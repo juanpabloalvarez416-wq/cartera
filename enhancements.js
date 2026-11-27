@@ -15,7 +15,10 @@
 (function () {
   const THEME_KEY = 'micartera.ui.theme.v1';
   const PRIVACY_KEY = 'micartera.ui.privacy.v1';
-  const VERSION_LABEL = '3.9.0';
+  const UI_LANG_KEY = 'micartera.ui.lang.v1';
+  const MSG_LANG_KEY = 'micartera.ui.msgLang.v1';
+  const PIX_CFG_KEY = 'micartera.pix.config.v1';
+  const VERSION_LABEL = '3.9.2';
   const SAFARI_QUOTA_BYTES = 5 * 1024 * 1024;
 
   let clientFilter = 'all'; // all | active | late | clear
@@ -75,8 +78,198 @@
     notify(next ? 'Modo privacidad activado (montos ocultos)' : 'Montos visibles');
   }
 
+
+  /* ------------------------------------------------------------------------
+     1b. Idioma de la app y de mensajes WhatsApp (Español / Português / English)
+     ------------------------------------------------------------------------ */
+  function getUiLang() {
+    try {
+      const v = localStorage.getItem(UI_LANG_KEY);
+      return v === 'pt' || v === 'en' || v === 'es' ? v : 'es';
+    } catch (_) { return 'es'; }
+  }
+
+  function getMsgLang() {
+    try {
+      const v = localStorage.getItem(MSG_LANG_KEY);
+      return v === 'pt' || v === 'en' || v === 'es' ? v : 'pt'; // Português por defecto para mensajes
+    } catch (_) { return 'pt'; }
+  }
+
+  const I18N = {
+    es: {
+      tabs: { dashboard: 'Inicio', clients: 'Clientes', loans: 'Créditos', collections: 'Cobros', cash: 'Caja', charts: 'Gráficos', settings: 'Ajustes' },
+      heroEyebrow: 'RESUMEN GENERAL',
+      heroTitle: 'Tu cartera, siempre bajo control.',
+      brandSub: 'Tus datos en este iPhone',
+      langSaved: 'Idioma cambiado a Español',
+      msgLangSaved: 'Mensajes WhatsApp en Español',
+      uiLangTitle: '🌐 Idioma / Language',
+      uiLangDesc: 'Elige el idioma de la app y el idioma de los mensajes enviados por WhatsApp.',
+      appLangLabel: 'Idioma de la aplicación',
+      msgLangLabel: 'Idioma de los mensajes WhatsApp',
+      shortcuts: ['Cobrar', 'Cliente', 'Crédito', 'Simular'],
+      goalTitle: '🎯 Meta de cobros de hoy',
+      goCollections: 'Cobros →',
+      queueTitle: '📲 Recordatorios WhatsApp',
+      openQueue: 'Abrir cola',
+      reopenBtn: '🔓 Abrir Caja',
+      reopenFull: '🔓 Reabrir Caja de hoy (para ingresar pagos o movimientos)',
+      shareCash: '📤 Compartir resumen de Caja',
+    },
+    pt: {
+      tabs: { dashboard: 'Início', clients: 'Clientes', loans: 'Créditos', collections: 'Cobranças', cash: 'Caixa', charts: 'Gráficos', settings: 'Ajustes' },
+      heroEyebrow: 'RESUMO GERAL',
+      heroTitle: 'Sua carteira, sempre sob controle.',
+      brandSub: 'Seus dados neste iPhone',
+      langSaved: 'Idioma alterado para Português',
+      msgLangSaved: 'Mensagens do WhatsApp em Português',
+      uiLangTitle: '🌐 Idioma / Language',
+      uiLangDesc: 'Escolha o idioma do aplicativo e o idioma das mensagens enviadas no WhatsApp.',
+      appLangLabel: 'Idioma do aplicativo',
+      msgLangLabel: 'Idioma das mensagens WhatsApp',
+      shortcuts: ['Cobrar', 'Cliente', 'Crédito', 'Simular'],
+      goalTitle: '🎯 Meta de cobranças de hoje',
+      goCollections: 'Cobranças →',
+      queueTitle: '📲 Lembretes WhatsApp',
+      openQueue: 'Abrir fila',
+      reopenBtn: '🔓 Abrir Caixa',
+      reopenFull: '🔓 Reabrir Caixa de hoje (para lançar pagamentos ou movimentos)',
+      shareCash: '📤 Compartilhar resumo do Caixa',
+    },
+    en: {
+      tabs: { dashboard: 'Home', clients: 'Clients', loans: 'Loans', collections: 'Collections', cash: 'Cash', charts: 'Charts', settings: 'Settings' },
+      heroEyebrow: 'OVERVIEW',
+      heroTitle: 'Your portfolio, always under control.',
+      brandSub: 'Your data on this iPhone',
+      langSaved: 'Language changed to English',
+      msgLangSaved: 'WhatsApp messages set to English',
+      uiLangTitle: '🌐 Language / Idioma',
+      uiLangDesc: 'Choose the app interface language and the language for WhatsApp client messages.',
+      appLangLabel: 'App language',
+      msgLangLabel: 'WhatsApp message language',
+      shortcuts: ['Collect', 'Client', 'Loan', 'Simulate'],
+      goalTitle: '🎯 Today\'s collection goal',
+      goCollections: 'Collect →',
+      queueTitle: '📲 WhatsApp Reminders',
+      openQueue: 'Open queue',
+      reopenBtn: '🔓 Reopen Cash',
+      reopenFull: '🔓 Reopen today\'s Cash (to add payments or movements)',
+      shareCash: '📤 Share Cash summary',
+    },
+  };
+
+  function tr() { return I18N[getUiLang()] || I18N.es; }
+
+  const CORE_PHRASES = {
+    pt: [
+      ['EFECTIVO DISPONIBLE EN CAJA', 'DINHEIRO DISPONÍVEL NO CAIXA'],
+      ['Caja abierta · movimientos locales', 'Caixa aberto · movimentos locais'],
+      ['Caja cerrada por hoy', 'Caixa fechado por hoje'],
+      ['TU JORNADA', 'SUA JORNADA'],
+      ['Copias en Google Drive, iCloud o Archivos', 'Backups no Google Drive, iCloud ou Arquivos'],
+      ['Guardar en Google Drive / iCloud', 'Salvar no Google Drive / iCloud'],
+      ['Restaurar copia aquí', 'Restaurar backup aqui'],
+      ['Pasar a otro celular', 'Transferir para outro celular'],
+      ['Descargar archivo JSON', 'Baixar arquivo JSON'],
+      ['Apariencia en iPhone', 'Aparência no iPhone'],
+      ['Exportar reportes (Excel / Numbers)', 'Exportar relatórios (Excel / Numbers)'],
+      ['Salud de almacenamiento', 'Saúde do armazenamento'],
+      ['Rutas de cobranza', 'Rotas de cobrança'],
+      ['Administrar rutas', 'Gerenciar rotas'],
+      ['Cobros de los últimos 7 días', 'Cobranças dos últimos 7 dias'],
+      ['Salud de la cartera activa', 'Saúde da carteira ativa'],
+      ['Proyección próximos 7 días', 'Projeção próximos 7 dias'],
+      ['Top 5 clientes con mayor exposición', 'Top 5 clientes com maior saldo'],
+      ['Tasa de recuperación', 'Taxa de recuperação'],
+      ['Índice de mora', 'Índice de atraso'],
+      ['Ticket promedio', 'Ticket médio'],
+      ['Interés proyectado activo', 'Juros projetados ativos'],
+      ['Sin clientes en este filtro', 'Nenhum cliente neste filtro'],
+    ],
+    en: [
+      ['EFECTIVO DISPONIBLE EN CAJA', 'AVAILABLE CASH ON HAND'],
+      ['Caja abierta · movimientos locales', 'Cash open · local records'],
+      ['Caja cerrada por hoy', 'Cash closed for today'],
+      ['TU JORNADA', 'YOUR DAY'],
+      ['Copias en Google Drive, iCloud o Archivos', 'Backups on Google Drive, iCloud or Files'],
+      ['Guardar en Google Drive / iCloud', 'Save to Google Drive / iCloud'],
+      ['Restaurar copia aquí', 'Restore backup here'],
+      ['Pasar a otro celular', 'Transfer to another phone'],
+      ['Descargar archivo JSON', 'Download JSON file'],
+      ['Apariencia en iPhone', 'Appearance on iPhone'],
+      ['Exportar reportes (Excel / Numbers)', 'Export reports (Excel / Numbers)'],
+      ['Salud de almacenamiento', 'Storage health'],
+      ['Rutas de cobranza', 'Collection routes'],
+      ['Administrar rutas', 'Manage routes'],
+      ['Cobros de los últimos 7 días', 'Collections — Last 7 Days'],
+      ['Salud de la cartera activa', 'Active Portfolio Health'],
+      ['Proyección próximos 7 días', 'Next 7-Day Projection'],
+      ['Top 5 clientes con mayor exposición', 'Top 5 Clients by Exposure'],
+      ['Tasa de recuperación', 'Recovery rate'],
+      ['Índice de mora', 'Overdue rate'],
+      ['Ticket promedio', 'Average loan'],
+      ['Interés proyectado activo', 'Projected active interest'],
+      ['Sin clientes en este filtro', 'No clients in this filter'],
+    ],
+  };
+
+  function applyUiLanguageChrome() {
+    const lang = getUiLang();
+    const dict = tr();
+    document.documentElement.lang = lang;
+    document.querySelectorAll('.tabbar .tab').forEach((tab) => {
+      const key = tab.getAttribute('data-tab');
+      const sm = tab.querySelector('small');
+      if (sm && dict.tabs[key]) sm.textContent = dict.tabs[key];
+    });
+    const ey = document.querySelector('.welcome .eyebrow');
+    if (ey) ey.textContent = dict.heroEyebrow;
+    const h1 = document.querySelector('.welcome h1');
+    if (h1) h1.textContent = dict.heroTitle;
+    const bSub = document.querySelector('.brand small');
+    if (bSub) bSub.textContent = dict.brandSub;
+  }
+
+  function translateRenderedView(root) {
+    const lang = getUiLang();
+    if (!root || lang === 'es' || !CORE_PHRASES[lang]) return;
+    const pairs = CORE_PHRASES[lang];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      let text = node.nodeValue;
+      if (!text || !text.trim()) continue;
+      let changed = false;
+      for (const [esStr, targetStr] of pairs) {
+        if (text.includes(esStr)) {
+          text = text.replaceAll(esStr, targetStr);
+          changed = true;
+        }
+      }
+      if (changed) node.nodeValue = text;
+    }
+  }
+
+  function setUiLang(lang) {
+    if (!['es', 'pt', 'en'].includes(lang)) return;
+    try { localStorage.setItem(UI_LANG_KEY, lang); } catch (_) {}
+    applyUiLanguageChrome();
+    if (typeof render === 'function') render();
+    if (window.MiCarteraI18n) window.MiCarteraI18n.translateSubtree(document.body);
+    notify(I18N[lang].langSaved);
+  }
+
+  function setMsgLang(lang) {
+    if (!['es', 'pt', 'en'].includes(lang)) return;
+    try { localStorage.setItem(MSG_LANG_KEY, lang); } catch (_) {}
+    if (typeof renderSettings === 'function' && $('#settings')?.classList.contains('active')) renderSettings();
+    notify(I18N[lang].msgLangSaved);
+  }
+
   applyTheme();
   applyPrivacy(isPrivacyOn());
+  applyUiLanguageChrome();
 
   if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: light)');
@@ -90,14 +283,184 @@
     return String(raw || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
   }
 
-  function buildLoanSummaryText(l) {
+  /* ------------------------------------------------------------------------
+     1c. Gestión de Llave Pix por cliente, Llave Pix global y Exclusiones
+     ------------------------------------------------------------------------ */
+  function getPixConfig() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PIX_CFG_KEY) || '{}');
+      return {
+        globalKey: String(raw.globalKey || '').trim().slice(0, 140),
+        excludedIds: Array.isArray(raw.excludedIds) ? raw.excludedIds.map(String) : [],
+      };
+    } catch (_) {
+      return { globalKey: '', excludedIds: [] };
+    }
+  }
+
+  function savePixConfig(cfg) {
+    const clean = {
+      globalKey: String(cfg.globalKey || '').trim().slice(0, 140),
+      excludedIds: [...new Set((cfg.excludedIds || []).map(String))],
+    };
+    try { localStorage.setItem(PIX_CFG_KEY, JSON.stringify(clean)); } catch (_) {}
+    return clean;
+  }
+
+  function resolveClientPixKey(c) {
+    if (!c) return '';
+    const own = String(c.pixKey || '').trim();
+    if (own) return own;
+    const cfg = getPixConfig();
+    if (cfg.globalKey && !cfg.excludedIds.includes(String(c.id))) {
+      return cfg.globalKey;
+    }
+    return '';
+  }
+
+  function applyPixKeyToAllClients(pixKey, skipConfirm = false) {
+    const cleanKey = String(pixKey || '').trim().slice(0, 140);
+    if (!cleanKey) {
+      notify('Escribe una llave Pix válida primero.');
+      return false;
+    }
+    const cfg = getPixConfig();
+    const excludedSet = new Set(cfg.excludedIds);
+    const eligible = data.clients.filter((c) => !excludedSet.has(String(c.id)));
+    const excludedCount = data.clients.length - eligible.length;
+
+    const msg =
+      `CONFIRMAR LLAVE PIX PARA TODOS\n\n` +
+      `Llave Pix: ${cleanKey}\n` +
+      `• Se aplicará a ${eligible.length} cliente(s).\n` +
+      `• ${excludedCount} cliente(s) excluido(s) conservarán su propia configuración.\n\n` +
+      `¿Deseas aplicar esta llave Pix ahora?`;
+    if (!skipConfirm && !confirm(msg)) {
+      notify('Aplicación global de llave Pix cancelada.');
+      return false;
+    }
+
+    savePixConfig({ globalKey: cleanKey, excludedIds: cfg.excludedIds });
+    for (const c of eligible) {
+      c.pixKey = cleanKey;
+    }
+    try {
+      save();
+    } catch (_) {}
+    if (typeof render === 'function') render();
+    notify(`Llave Pix aplicada a ${eligible.length} cliente(s)${excludedCount ? ` (${excludedCount} excluidos)` : ''}.`);
+    return true;
+  }
+
+  function openPixExclusionsModal(returnToSettings = false) {
+    const cfg = getPixConfig();
+    const excludedSet = new Set(cfg.excludedIds);
+    const sorted = [...data.clients].sort((a, b) => a.name.localeCompare(b.name));
+
+    const listHtml = sorted.length
+      ? sorted.map((c) => {
+          const isEx = excludedSet.has(String(c.id));
+          const curPix = String(c.pixKey || '').trim();
+          return `<label class="mc-queue-row" style="cursor:pointer">
+            <div>
+              <b>${esc(c.name)}</b>
+              <div class="sub">${curPix ? 'Pix actual: ' + esc(curPix) : 'Sin llave Pix propia'}</div>
+            </div>
+            <input type="checkbox" name="pixExclude" value="${esc(c.id)}" ${isEx ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--green)">
+          </label>`;
+        }).join('')
+      : `<div class="note">Todavía no hay clientes registrados.</div>`;
+
+    openModal(
+      '🚫 Clientes excluidos de Pix global',
+      `<div class="note">Marca los clientes que <b>NO</b> deben recibir la llave Pix global cuando la apliques a todos. Mantendrán su propia llave Pix (o ninguna).</div>
+       <div style="max-height:52dvh;overflow-y:auto">${listHtml}</div>`,
+      'Guardar exclusiones',
+      (f, form) => {
+        const checked = Array.from((form || $('#activeForm'))?.querySelectorAll('input[name="pixExclude"]:checked') || []).map((el) => el.value);
+        savePixConfig({ globalKey: cfg.globalKey, excludedIds: checked });
+        closeModal();
+        if (returnToSettings && typeof renderSettings === 'function') renderSettings();
+        notify(`Exclusiones guardadas (${checked.length} cliente(s) excluidos).`);
+      }
+    );
+  }
+
+  function openPixGlobalManager() {
+    const cfg = getPixConfig();
+    const excludedCount = data.clients.filter((c) => cfg.excludedIds.includes(String(c.id))).length;
+    openModal(
+      '❖ Configurar llave Pix global',
+      `<div class="note">Define una llave Pix principal (CPF, CNPJ, teléfono, correo o clave aleatoria) para incluirla en los mensajes de cobro.</div>
+       <div class="field">
+         <label for="mcGlobalPixInput">Llave Pix global</label>
+         <input id="mcGlobalPixInput" name="globalPix" type="text" maxlength="140" value="${esc(cfg.globalKey)}" placeholder="Ej.: +5511999999999 o correo@ejemplo.com">
+       </div>
+       <div class="sub" style="margin:8px 0 12px">Clientes excluidos actualmente: <b>${excludedCount}</b></div>
+       <div class="drive-actions">
+         <button type="button" class="btn secondary" data-action="mc-pix-exclusions">🚫 Elegir clientes excluidos (${excludedCount})</button>
+       </div>`,
+      'Aplicar a todos los clientes',
+      (f) => {
+        const val = String(f.get('globalPix') || '').trim();
+        if (!val) {
+          savePixConfig({ globalKey: '', excludedIds: cfg.excludedIds });
+          closeModal();
+          if (typeof renderSettings === 'function') renderSettings();
+          notify('Llave Pix global borrada.');
+          return;
+        }
+        if (applyPixKeyToAllClients(val, false)) {
+          closeModal();
+        }
+      }
+    );
+  }
+
+  function buildLoanSummaryText(l, langOverride) {
+    const lang = langOverride || getMsgLang();
     const c = client(l.clientId);
-    const totalAmt = total(l);
-    const paidAmt = paid(l.id);
-    const balAmt = balance(l);
-    const lateAmt = overdueAmount(l);
+    const totalAmt = total(l), paidAmt = paid(l.id), balAmt = balance(l), lateAmt = overdueAmount(l);
     const ps = data.payments.filter((p) => p.loanId === l.id).sort((a, b) => b.date.localeCompare(a.date));
     const lastPay = ps[0];
+    if (lang === 'pt') {
+      const lines = [
+        `📋 *Extrato da conta — Mi Cartera*`,
+        `Cliente: ${c?.name || 'Cliente'}`,
+        `Crédito: ${l.title || 'Crédito'}`,
+        `Início: ${fmtDate(l.startDate)}`,
+        `Total a pagar: ${money(totalAmt)}`,
+        `Pago: ${money(paidAmt)}`,
+        `Saldo devedor: *${money(balAmt)}*`,
+      ];
+      if (lateAmt > 0.005) lines.push(`Valor em atraso: ${money(lateAmt)}`);
+      else if (balAmt <= 0.005) lines.push(`Status: ✅ Quitado`);
+      else lines.push(`Status: Em dia`);
+      if (lastPay) lines.push(`Último pagamento: ${money(lastPay.amount)} (${fmtDate(lastPay.date)})`);
+      const pix = resolveClientPixKey(c);
+      if (pix && balAmt > 0.005) lines.push(`❖ Chave Pix para pagamento: *${pix}*`);
+      lines.push(`Data: ${fmtDate(today())}`);
+      return lines.join('\n');
+    }
+    if (lang === 'en') {
+      const lines = [
+        `📋 *Account Statement — Mi Cartera*`,
+        `Client: ${c?.name || 'Client'}`,
+        `Loan: ${l.title || 'Loan'}`,
+        `Start date: ${fmtDate(l.startDate)}`,
+        `Total due: ${money(totalAmt)}`,
+        `Paid: ${money(paidAmt)}`,
+        `Remaining balance: *${money(balAmt)}*`,
+      ];
+      if (lateAmt > 0.005) lines.push(`Overdue amount: ${money(lateAmt)}`);
+      else if (balAmt <= 0.005) lines.push(`Status: ✅ Paid off`);
+      else lines.push(`Status: On time`);
+      if (lastPay) lines.push(`Last payment: ${money(lastPay.amount)} (${fmtDate(lastPay.date)})`);
+      const pix = resolveClientPixKey(c);
+      if (pix && balAmt > 0.005) lines.push(`❖ Pix key for payment: *${pix}*`);
+      lines.push(`Date: ${fmtDate(today())}`);
+      return lines.join('\n');
+    }
     const lines = [
       `📋 *Estado de cuenta — Mi Cartera*`,
       `Cliente: ${c?.name || 'Cliente'}`,
@@ -111,15 +474,42 @@
     else if (balAmt <= 0.005) lines.push(`Estado: ✅ Pagado`);
     else lines.push(`Estado: Al día`);
     if (lastPay) lines.push(`Último abono: ${money(lastPay.amount)} (${fmtDate(lastPay.date)})`);
+    const pix = resolveClientPixKey(c);
+    if (pix && balAmt > 0.005) lines.push(`❖ Llave Pix para pago: *${pix}*`);
     lines.push(`Fecha: ${fmtDate(today())}`);
     return lines.join('\n');
   }
 
-  function buildLastPaymentReceiptText(l) {
+  function buildLastPaymentReceiptText(l, langOverride) {
+    const lang = langOverride || getMsgLang();
     const c = client(l.clientId);
     const ps = data.payments.filter((p) => p.loanId === l.id).sort((a, b) => b.date.localeCompare(a.date));
     const lastPay = ps[0];
-    if (!lastPay) return buildLoanSummaryText(l);
+    if (!lastPay) return buildLoanSummaryText(l, lang);
+    if (lang === 'pt') {
+      const lines = [
+        `🧾 *Comprovante de pagamento — Mi Cartera*`,
+        `Cliente: ${c?.name || 'Cliente'}`,
+        `Crédito: ${l.title || 'Crédito'}`,
+        `Data do pagamento: ${fmtDate(lastPay.date)}`,
+        `Valor recebido: *${money(lastPay.amount)}*`,
+        `Saldo restante: ${money(balance(l))}`,
+      ];
+      if (lastPay.notes) lines.push(`Obs.: ${lastPay.notes}`);
+      return lines.join('\n');
+    }
+    if (lang === 'en') {
+      const lines = [
+        `🧾 *Payment Receipt — Mi Cartera*`,
+        `Client: ${c?.name || 'Client'}`,
+        `Loan: ${l.title || 'Loan'}`,
+        `Payment date: ${fmtDate(lastPay.date)}`,
+        `Amount received: *${money(lastPay.amount)}*`,
+        `Remaining balance: ${money(balance(l))}`,
+      ];
+      if (lastPay.notes) lines.push(`Note: ${lastPay.notes}`);
+      return lines.join('\n');
+    }
     const lines = [
       `🧾 *Comprobante de abono — Mi Cartera*`,
       `Cliente: ${c?.name || 'Cliente'}`,
@@ -132,27 +522,80 @@
     return lines.join('\n');
   }
 
-  function buildCollectionReminderText(l) {
+  function buildCollectionReminderText(l, langOverride) {
+    const lang = langOverride || getMsgLang();
     const c = client(l.clientId);
     const bal = balance(l);
     const late = overdueAmount(l);
     const suggested = typeof suggestedPayment === 'function' ? suggestedPayment(l) : Math.min(bal, total(l) / Math.max(1, l.count || 1));
-    const lines = [
+    if (lang === 'pt') {
+      return [
+        `Olá ${c?.name || ''}, tudo bem? Passando para lembrar da sua parcela de *${l.title || 'seu crédito'}*.`,
+        late > 0.005
+          ? `Valor em atraso: *${money(late)}* · Parcela sugerida: ${money(suggested)}`
+          : `Parcela de hoje: *${money(suggested)}*`,
+        `Saldo devedor total: ${money(bal)}.`,
+        ...(resolveClientPixKey(c) ? [`❖ Chave Pix para pagamento: *${resolveClientPixKey(c)}*`] : []),
+        `Muito obrigado!`,
+      ].join('\n');
+    }
+    if (lang === 'en') {
+      return [
+        `Hi ${c?.name || ''}, just a friendly reminder about your installment for *${l.title || 'your loan'}*.`,
+        late > 0.005
+          ? `Overdue amount: *${money(late)}* · Suggested payment: ${money(suggested)}`
+          : `Today's installment: *${money(suggested)}*`,
+        `Total remaining balance: ${money(bal)}.`,
+        ...(resolveClientPixKey(c) ? [`❖ Pix key for payment: *${resolveClientPixKey(c)}*`] : []),
+        `Thank you!`,
+      ].join('\n');
+    }
+    return [
       `Hola ${c?.name || ''}, te saluda Mi Cartera.`,
       `Te recordamos tu cuota de *${l.title || 'tu crédito'}*.`,
       late > 0.005
         ? `Atraso acumulado: *${money(late)}* · Cuota sugerida: ${money(suggested)}`
         : `Cuota de hoy: *${money(suggested)}*`,
       `Saldo pendiente total: ${money(bal)}.`,
+      ...(resolveClientPixKey(c) ? [`❖ Llave Pix para pago: *${resolveClientPixKey(c)}*`] : []),
       `¡Muchas gracias!`,
-    ];
-    return lines.join('\n');
+    ].join('\n');
   }
 
-  function buildCashShareText() {
+  function buildClientGreetingText(c, langOverride) {
+    const lang = langOverride || getMsgLang();
+    if (lang === 'pt') return `Olá ${c?.name || ''}, tudo bem? Entrando em contato sobre sua conta na Mi Cartera.`;
+    if (lang === 'en') return `Hi ${c?.name || ''}, reaching out regarding your account in Mi Cartera.`;
+    return `Hola ${c?.name || ''}, te escribo respecto a tu cuenta en Mi Cartera.`;
+  }
+
+  function buildCashShareText(langOverride) {
+    const lang = langOverride || getMsgLang();
     const routeName = window.miCarteraRoutes?.getRegistry?.()?.routes?.find((r) => r.id === window.miCarteraRoutes.getActiveId())?.name || 'Ruta principal';
     const s = typeof cashSummary === 'function' ? cashSummary() : { base: Number(data.cashBase) || 0, collected: 0, income: 0, expenses: 0, balance: Number(data.cashBase) || 0 };
-    const lines = [
+    if (lang === 'pt') {
+      return [
+        `💼 *Resumo do Caixa — ${routeName}*`,
+        `Data: ${fmtDate(today())}`,
+        `Base inicial: ${money(s.base ?? data.cashBase ?? 0)}`,
+        `Recebido no período: ${money(s.collected ?? 0)}`,
+        `Outras entradas: ${money(s.income ?? 0)}`,
+        `Saídas / desembolsos: ${money(s.expenses ?? 0)}`,
+        `Saldo atual em Caixa: *${money(s.balance ?? s.available ?? 0)}*`,
+      ].join('\n');
+    }
+    if (lang === 'en') {
+      return [
+        `💼 *Cash Summary — ${routeName}*`,
+        `Date: ${fmtDate(today())}`,
+        `Opening base: ${money(s.base ?? data.cashBase ?? 0)}`,
+        `Collected in period: ${money(s.collected ?? 0)}`,
+        `Other income: ${money(s.income ?? 0)}`,
+        `Expenses / disbursements: ${money(s.expenses ?? 0)}`,
+        `Current Cash balance: *${money(s.balance ?? s.available ?? 0)}*`,
+      ].join('\n');
+    }
+    return [
       `💼 *Resumen de Caja — ${routeName}*`,
       `Fecha: ${fmtDate(today())}`,
       `Base inicial: ${money(s.base ?? data.cashBase ?? 0)}`,
@@ -160,8 +603,7 @@
       `Otros ingresos: ${money(s.income ?? 0)}`,
       `Egresos / desembolsos: ${money(s.expenses ?? 0)}`,
       `Saldo actual en Caja: *${money(s.balance ?? s.available ?? 0)}*`,
-    ];
-    return lines.join('\n');
+    ].join('\n');
   }
 
   function openWhatsApp(phone, text) {
@@ -776,6 +1218,12 @@
          <label for="mcReminderTime">Hora objetivo diaria de recordatorio</label>
          <input id="mcReminderTime" type="time" value="${esc(cfg.time)}">
        </div>
+       <div class="mc-theme-group" style="margin:8px 0 10px" role="group" aria-label="Idioma de mensaje">
+         <button type="button" class="mc-theme-btn ${getMsgLang() === 'pt' ? 'active' : ''}" data-action="mc-msglang-queue:pt">🇧🇷 PT</button>
+         <button type="button" class="mc-theme-btn ${getMsgLang() === 'es' ? 'active' : ''}" data-action="mc-msglang-queue:es">🇪🇸 ES</button>
+         <button type="button" class="mc-theme-btn ${getMsgLang() === 'en' ? 'active' : ''}" data-action="mc-msglang-queue:en">🇺🇸 EN</button>
+       </div>
+       <div style="margin-bottom:8px"><button type="button" class="btn ghost small" data-action="mc-pix-manager">❖ Llave Pix y excluidos</button></div>
        <div class="sub" style="margin-bottom:8px">Pendientes hoy: <b>${queue.length}</b> · Ya enviados hoy: <b>${queue.filter((l) => sentSet.has(l.id)).length}</b></div>
        <div>${rowsHtml}</div>`,
       'Cerrar',
@@ -824,6 +1272,8 @@
     const heroEl = root.querySelector('.hero-cash') || root.querySelector('.mc-overview');
     if (heroEl) heroEl.insertAdjacentHTML('afterend', shortcutsHtml + progressHtml + onboardHtml);
     else root.insertAdjacentHTML('afterbegin', shortcutsHtml + progressHtml + onboardHtml);
+    applyUiLanguageChrome();
+    translateRenderedView(root);
     if (typeof isDayClosed === 'function' && isDayClosed()) {
       const hero = root.querySelector('.hero-cash') || root.querySelector('.mc-overview');
       const reopenBanner = `<div class="card mc-backup-nudge" style="border-color:var(--green)!important">
@@ -990,7 +1440,12 @@
   detailClient = function (cid) {
     origDetailClient(cid);
     const c = client(cid), body = $('#modalRoot .modalbody') || $('#modalRoot .modal');
-    if (!c || !body || !cleanPhone(c.phone)) return;
+    if (!c || !body) return;
+    const resolvedPix = resolveClientPixKey(c);
+    if (resolvedPix) {
+      body.querySelector('.detailgrid')?.insertAdjacentHTML('afterend', `<div class="note" style="margin-top:10px">❖ <b>Llave Pix:</b> ${esc(resolvedPix)}</div>`);
+    }
+    if (!cleanPhone(c.phone)) return;
     body.querySelector('.detailgrid')?.insertAdjacentHTML('afterend', `<div class="mc-share-bar">
       <button type="button" class="btn mc-btn-wa" data-action="mc-wa-client:${esc(cid)}">💬 WhatsApp</button>
       <a class="btn mc-btn-call" href="tel:${esc(c.phone)}" style="text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center">📞 Llamar</a>
@@ -1009,6 +1464,61 @@
       <button type="button" class="btn secondary" data-action="mc-share-loan:${esc(lid)}">↥ Compartir</button>
     </div>`);
   };
+
+  if (typeof addClient === 'function') {
+    const origAddClient = addClient;
+    addClient = function (existing = null) {
+      const beforeIds = new Set(data.clients.map((c) => c.id));
+      const res = origAddClient.call(this, existing);
+      setTimeout(() => {
+        const form = $('#activeForm');
+        if (!form || form.querySelector('[name="pixKey"]')) return;
+        const cfg = getPixConfig();
+        const currentPix = existing
+          ? String(existing.pixKey || '').trim()
+          : (cfg.globalKey || '');
+        const excludedCount = data.clients.filter((c) => cfg.excludedIds.includes(String(c.id))).length;
+
+        const pixBlock = document.createElement('div');
+        pixBlock.className = 'card';
+        pixBlock.style.cssText = 'margin:12px 0;padding:12px';
+        pixBlock.innerHTML = `
+          <div class="field" style="margin:0 0 8px">
+            <label for="mcClientPixKey">❖ Llave Pix para pagos (opcional)</label>
+            <input id="mcClientPixKey" name="pixKey" type="text" maxlength="140" value="${esc(currentPix)}" placeholder="CPF, CNPJ, teléfono, correo o clave aleatoria">
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin:6px 0">
+            <input type="checkbox" name="pixApplyAll" style="width:18px;height:18px;accent-color:var(--green)">
+            <span>Usar esta llave Pix para todos los clientes</span>
+          </label>
+          <div class="sub" style="margin-top:4px">Pedirá confirmación antes de aplicarla. Excluidos: <b>${excludedCount}</b>.</div>
+          <div style="margin-top:8px">
+            <button type="button" class="btn ghost small" data-action="mc-pix-exclusions">🚫 Excluir ciertos clientes (${excludedCount})</button>
+          </div>
+        `;
+        const grid = form.querySelector('.formgrid');
+        if (grid) grid.insertAdjacentElement('afterend', pixBlock);
+        else form.appendChild(pixBlock);
+
+        // Guardar pixKey en el cliente y aplicar globalmente con confirmación si se marcó la casilla
+        form.addEventListener('submit', () => {
+          const pixVal = String(form.querySelector('[name="pixKey"]')?.value || '').trim().slice(0, 140);
+          const applyAll = Boolean(form.querySelector('[name="pixApplyAll"]')?.checked);
+          setTimeout(() => {
+            const target = existing || data.clients.find((c) => !beforeIds.has(c.id));
+            if (target) {
+              target.pixKey = pixVal;
+              try { save(); } catch (_) {}
+            }
+            if (applyAll && pixVal) {
+              applyPixKeyToAllClients(pixVal, false);
+            }
+          }, 0);
+        });
+      }, 20);
+      return res;
+    };
+  }
 
   if (typeof addPayment === 'function') {
     const origAddPayment = addPayment;
@@ -1119,6 +1629,7 @@
     const summaryBar = root.querySelector('.compact-summary');
     if (summaryBar) summaryBar.insertAdjacentHTML('afterend', analyticsHtml);
     else root.insertAdjacentHTML('afterbegin', analyticsHtml);
+    translateRenderedView(root);
   };
 
   // 7i. Ajustes: Tema, CSV y Salud de almacenamiento
@@ -1130,6 +1641,31 @@
     const pref = getThemePref();
     const diag = storageDiagnostics();
     const cardsHtml = `
+      <div class="card">
+        <div class="cardtitle">${tr().uiLangTitle}</div>
+        <p class="sub">${tr().uiLangDesc}</p>
+        <div class="sub" style="margin-top:8px;font-weight:700">${tr().appLangLabel}</div>
+        <div class="mc-theme-group" role="group" aria-label="Idioma de la app">
+          <button type="button" class="mc-theme-btn ${getUiLang() === 'es' ? 'active' : ''}" data-action="mc-lang:es">🇪🇸 Español</button>
+          <button type="button" class="mc-theme-btn ${getUiLang() === 'pt' ? 'active' : ''}" data-action="mc-lang:pt">🇧🇷 Português</button>
+          <button type="button" class="mc-theme-btn ${getUiLang() === 'en' ? 'active' : ''}" data-action="mc-lang:en">🇺🇸 English</button>
+        </div>
+        <div class="sub" style="margin-top:12px;font-weight:700">${tr().msgLangLabel}</div>
+        <div class="mc-theme-group" role="group" aria-label="Idioma de mensajes WhatsApp">
+          <button type="button" class="mc-theme-btn ${getMsgLang() === 'pt' ? 'active' : ''}" data-action="mc-msglang:pt">🇧🇷 Português</button>
+          <button type="button" class="mc-theme-btn ${getMsgLang() === 'es' ? 'active' : ''}" data-action="mc-msglang:es">🇪🇸 Español</button>
+          <button type="button" class="mc-theme-btn ${getMsgLang() === 'en' ? 'active' : ''}" data-action="mc-msglang:en">🇺🇸 English</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cardtitle">❖ Llave Pix para cobros</div>
+        <p class="sub">Configura una llave Pix global para todos los clientes o excluye a clientes específicos.</p>
+        <div class="sub" style="margin-bottom:10px">Llave global: <b>${esc(getPixConfig().globalKey || 'Sin definir')}</b> · Excluidos: <b>${data.clients.filter((c) => getPixConfig().excludedIds.includes(String(c.id))).length}</b></div>
+        <div class="drive-actions">
+          <button type="button" class="btn secondary" data-action="mc-pix-manager">❖ Configurar Pix global</button>
+          <button type="button" class="btn ghost" data-action="mc-pix-exclusions">🚫 Clientes excluidos</button>
+        </div>
+      </div>
       <div class="card">
         <div class="cardtitle">🎨 Apariencia en iPhone</div>
         <p class="sub">Elige el tema visual. Tus datos no se ven afectados.</p>
@@ -1163,6 +1699,7 @@
     const driveCard = root.querySelector('.drive-settings-card');
     if (driveCard) driveCard.insertAdjacentHTML('afterend', cardsHtml);
     else root.insertAdjacentHTML('beforeend', cardsHtml);
+    translateRenderedView(root);
   };
 
   // 7j. Delegación de acciones
@@ -1176,13 +1713,18 @@
     if (action === 'mc-open-calc') { closeModal(); openLoanCalculator(); return; }
     if (action === 'mc-open-guide') { closeModal(); openDidacticGuide(); return; }
     if (action === 'mc-reminder-queue') { closeModal(); openReminderQueueModal(); return; }
+    if (action === 'mc-pix-exclusions') { openPixExclusionsModal($('#settings')?.classList.contains('active')); return; }
+    if (action === 'mc-pix-manager') { closeModal(); openPixGlobalManager(); return; }
     if (action.startsWith('mc-go-tab:')) { closeModal(); if (typeof showTab === 'function') showTab(action.slice(10)); return; }
     if (action.startsWith('mc-theme:')) { setTheme(action.slice(9)); return; }
+    if (action.startsWith('mc-lang:')) { setUiLang(action.slice(8)); return; }
+    if (action.startsWith('mc-msglang:')) { setMsgLang(action.slice(11)); return; }
+    if (action.startsWith('mc-msglang-queue:')) { setMsgLang(action.slice(17)); openReminderQueueModal(); return; }
     if (action.startsWith('mc-client-filter:')) { clientFilter = action.slice(17); renderClients(); return; }
     if (action.startsWith('mc-csv:')) { exportCsv(action.slice(7)); return; }
     if (action.startsWith('mc-wa-client:')) {
       const c = client(action.slice(13));
-      if (c) openWhatsApp(c.phone, `Hola ${c.name}, te escribo respecto a tu cuenta en Mi Cartera.`);
+      if (c) openWhatsApp(c.phone, buildClientGreetingText(c));
       return;
     }
     if (action.startsWith('mc-wa-loan:')) {
@@ -1238,5 +1780,15 @@
     buildNext7DaysProjection,
     buildPortfolioBreakdown,
     openReminderQueueModal,
+    getUiLang,
+    setUiLang,
+    getMsgLang,
+    setMsgLang,
+    getPixConfig,
+    savePixConfig,
+    resolveClientPixKey,
+    applyPixKeyToAllClients,
+    openPixExclusionsModal,
+    openPixGlobalManager,
   };
 })();
