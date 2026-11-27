@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Mi Cartera iPhone 3.9.1 — Traducción completa de toda la aplicación
+   Mi Cartera iPhone 3.9.3 — Traducción completa de toda la aplicación
    Soporta: Español (es), Português (pt) y English (en).
    Traduce automáticamente vistas, modales, botones, formularios, placeholders,
    insignias, alertas y fechas sin alterar los datos guardados en localStorage.
@@ -509,57 +509,74 @@
   }
 
   let translating = false;
+  let observer = null;
+  let debounceTimer = null;
+
+  function formatTodayForLang(lang) {
+    const locale = lang === 'pt' ? 'pt-BR' : lang === 'en' ? 'en-US' : 'es';
+    return new Intl.DateTimeFormat(locale, {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date());
+  }
+
+  function updateTodayLabel(lang) {
+    const todayEl = document.getElementById('todayLabel');
+    if (!todayEl) return;
+    const formatted = formatTodayForLang(lang);
+    if (todayEl.textContent !== formatted) {
+      todayEl.textContent = formatted;
+    }
+  }
 
   function translateSubtree(root) {
     const lang = getLang();
-    if (!root || lang === 'es' || !DICT[lang] || translating) return;
+    if (!root || translating) return;
     translating = true;
+    if (observer) observer.disconnect();
     try {
-      // 1. Nodos de texto
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode())) {
-        const parentTag = node.parentElement?.tagName;
-        if (parentTag === 'SCRIPT' || parentTag === 'STYLE' || parentTag === 'CODE') continue;
-        const val = node.nodeValue;
-        if (!val || !val.trim()) continue;
-        const next = translateString(val, lang);
-        if (next !== val) node.nodeValue = next;
-      }
-      // 2. Placeholders y aria-labels en inputs/botones
-      if (root.querySelectorAll) {
-        root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach((el) => {
-          const ph = el.getAttribute('placeholder');
-          const next = translateString(ph, lang);
-          if (next !== ph) el.setAttribute('placeholder', next);
-        });
-      }
-      // 3. Fecha de hoy en la cabecera
-      const todayEl = document.getElementById('todayLabel');
-      if (todayEl) {
-        const locale = lang === 'pt' ? 'pt-BR' : lang === 'en' ? 'en-US' : 'es';
-        todayEl.textContent = new Intl.DateTimeFormat(locale, {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        }).format(new Date());
+      updateTodayLabel(lang);
+      if (lang !== 'es' && DICT[lang]) {
+        // 1. Nodos de texto
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const parentTag = node.parentElement?.tagName;
+          if (parentTag === 'SCRIPT' || parentTag === 'STYLE' || parentTag === 'CODE') continue;
+          const val = node.nodeValue;
+          if (!val || !val.trim()) continue;
+          const next = translateString(val, lang);
+          if (next !== val) node.nodeValue = next;
+        }
+        // 2. Placeholders en inputs/textareas
+        if (root.querySelectorAll) {
+          root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach((el) => {
+            const ph = el.getAttribute('placeholder');
+            const next = translateString(ph, lang);
+            if (next !== ph) el.setAttribute('placeholder', next);
+          });
+        }
       }
     } finally {
+      if (observer) {
+        if (typeof observer.takeRecords === 'function') observer.takeRecords();
+        if (document.body) observer.observe(document.body, { childList: true, subtree: true });
+      }
       translating = false;
     }
   }
 
-  // Traducir automáticamente cualquier vista, modal o toast recién pintado
+  // Traducir vistas/modales recién pintados sin bloquear el hilo principal ni generar bucles
   if (typeof MutationObserver === 'function' && document.body) {
-    let scheduled = false;
-    const observer = new MutationObserver(() => {
-      if (translating || getLang() === 'es' || scheduled) return;
-      scheduled = true;
-      Promise.resolve().then(() => {
-        scheduled = false;
+    observer = new MutationObserver(() => {
+      if (translating || getLang() === 'es') return;
+      if (debounceTimer) return;
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
         translateSubtree(document.body);
-      });
+      }, 40);
     });
     observer.observe(document.body, { childList: true, subtree: true });
   }
