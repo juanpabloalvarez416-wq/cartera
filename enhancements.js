@@ -18,7 +18,7 @@
   const UI_LANG_KEY = 'micartera.ui.lang.v1';
   const MSG_LANG_KEY = 'micartera.ui.msgLang.v1';
   const PIX_CFG_KEY = 'micartera.pix.config.v1';
-  const VERSION_LABEL = '3.9.3';
+  const VERSION_LABEL = '3.9.4';
   const SAFARI_QUOTA_BYTES = 5 * 1024 * 1024;
 
   let clientFilter = 'all'; // all | active | late | clear
@@ -526,39 +526,35 @@
     const lang = langOverride || getMsgLang();
     const c = client(l.clientId);
     const bal = balance(l);
-    const late = overdueAmount(l);
-    const suggested = typeof suggestedPayment === 'function' ? suggestedPayment(l) : Math.min(bal, total(l) / Math.max(1, l.count || 1));
+    const suggested = typeof suggestedPayment === 'function'
+      ? suggestedPayment(l)
+      : Math.min(bal, total(l) / Math.max(1, l.count || 1));
+    const pix = resolveClientPixKey(c);
+
     if (lang === 'pt') {
       return [
-        `Olá ${c?.name || ''}, tudo bem? Passando para lembrar da sua parcela de *${l.title || 'seu crédito'}*.`,
-        late > 0.005
-          ? `Valor em atraso: *${money(late)}* · Parcela sugerida: ${money(suggested)}`
-          : `Parcela de hoje: *${money(suggested)}*`,
-        `Saldo devedor total: ${money(bal)}.`,
-        ...(resolveClientPixKey(c) ? [`❖ Chave Pix para pagamento: *${resolveClientPixKey(c)}*`] : []),
-        `Muito obrigado!`,
+        'Olá tudo bem? Passando para lembrar da sua parcela.',
+        `Parcela de hoje: ${money(suggested)}`,
+        `Saldo devedor total: ${money(bal)}`,
+        ...(pix ? [`❖ Chave Pix para pagamento: *${pix}*`] : []),
+        'Muito obrigado!',
       ].join('\n');
     }
     if (lang === 'en') {
       return [
-        `Hi ${c?.name || ''}, just a friendly reminder about your installment for *${l.title || 'your loan'}*.`,
-        late > 0.005
-          ? `Overdue amount: *${money(late)}* · Suggested payment: ${money(suggested)}`
-          : `Today's installment: *${money(suggested)}*`,
-        `Total remaining balance: ${money(bal)}.`,
-        ...(resolveClientPixKey(c) ? [`❖ Pix key for payment: *${resolveClientPixKey(c)}*`] : []),
-        `Thank you!`,
+        'Hi, how are you? Just a friendly reminder about your installment.',
+        `Today's installment: ${money(suggested)}`,
+        `Total remaining balance: ${money(bal)}`,
+        ...(pix ? [`❖ Pix key for payment: *${pix}*`] : []),
+        'Thank you!',
       ].join('\n');
     }
     return [
-      `Hola ${c?.name || ''}, te saluda Mi Cartera.`,
-      `Te recordamos tu cuota de *${l.title || 'tu crédito'}*.`,
-      late > 0.005
-        ? `Atraso acumulado: *${money(late)}* · Cuota sugerida: ${money(suggested)}`
-        : `Cuota de hoy: *${money(suggested)}*`,
-      `Saldo pendiente total: ${money(bal)}.`,
-      ...(resolveClientPixKey(c) ? [`❖ Llave Pix para pago: *${resolveClientPixKey(c)}*`] : []),
-      `¡Muchas gracias!`,
+      'Hola, ¿todo bien? Pasando para recordar tu cuota.',
+      `Cuota de hoy: ${money(suggested)}`,
+      `Saldo pendiente total: ${money(bal)}`,
+      ...(pix ? [`❖ Llave Pix para pago: *${pix}*`] : []),
+      '¡Muchas gracias!',
     ].join('\n');
   }
 
