@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "Mi Cartera · iPhone 3.6.1",
+  "short_name": "Mi Cartera",
+  "description": "Mi Cartera iPhone 3.6.1 con rutas independientes, recibos por WhatsApp, simulador de créditos, exportación CSV, tema claro/oscuro, Google Maps, documentos, Drive y PIN.",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

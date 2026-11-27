@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0B1220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mi Cartera">
+  <meta name="description" content="Gestión local de clientes, créditos, cobros y caja.">
+  <script>
+    // Ocultar pantalla antes de cargar si existe PIN y aplicar tema guardado sin parpadeo.
+    try {
+      if (localStorage.getItem('micartera.security.pin.v1')) {
+        document.documentElement.classList.add('mc-prelocked');
+      }
+      var pref = localStorage.getItem('micartera.ui.theme.v1') || 'dark';
+      var resolved = pref === 'auto'
+        ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+        : (pref === 'light' ? 'light' : 'dark');
+      document.documentElement.dataset.theme = resolved;
+    } catch (_) {}
+  </script>
+  <style>
+    .mc-prelocked body > :not(#securityGate){visibility:hidden!important}
+    .mc-prelocked #securityGate{display:block!important}
+  </style>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <title>Mi Cartera · iPhone 3.6.1</title>
+  <link rel="stylesheet" href="./styles.css?v=361">
+  <link rel="stylesheet" href="./experience.css?v=361">
+  <link rel="stylesheet" href="./dark.css?v=361">
+  <link rel="stylesheet" href="./polish.css?v=361">
+</head>
+<body>
+  <div id="securityGate" class="security-gate" hidden></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brandicon">$</div>
+      <div>
+        <b>Mi Cartera</b>
+        <small>Tus datos en este iPhone</small>
+      </div>
+    </div>
+    <button type="button" id="routeSwitch" class="route-switch" data-action="open-routes" aria-label="Cambiar ruta">⌖ Ruta principal</button>
+    <div class="topactions">
+      <button class="iconbtn" id="contextBack" data-action="go-dashboard" hidden aria-label="Volver a Inicio">‹</button>
+      <span id="currentContext" class="context-name"></span>
+      <button class="iconbtn" id="appMenu" data-action="app-menu" aria-label="Menú de Mi Cartera" hidden>⋮</button>
+      <button class="iconbtn" id="backupQuick" aria-label="Exportar copia de seguridad">↥</button>
+    </div>
+  </header>
+
+  <main id="app" class="main">
+    <section class="welcome">
+      <div>
+        <span class="eyebrow">RESUMEN GENERAL</span>
+        <h1>Tu cartera, siempre bajo control.</h1>
+        <p id="todayLabel"></p>
+      </div>
+      <div class="heroMark">MC</div>
+    </section>
+    <section id="dashboard" class="view active"></section>
+    <section id="clients" class="view"></section>
+    <section id="loans" class="view"></section>
+    <section id="collections" class="view"></section>
+    <section id="cash" class="view"></section>
+    <section id="charts" class="view"></section>
+    <section id="settings" class="view"></section>
+  </main>
+
+  <button id="quickFab" class="fab" data-action="quick-menu" aria-label="Acciones rápidas" hidden>＋</button>
+
+  <nav class="tabbar" aria-label="Navegación">
+    <button class="tab active" data-tab="dashboard"><span>⌂</span><small>Inicio</small></button>
+    <button class="tab" data-tab="clients"><span>♙</span><small>Clientes</small></button>
+    <button class="tab" data-tab="loans"><span>▤</span><small>Créditos</small></button>
+    <button class="tab" data-tab="collections"><span>⇄</span><small>Cobros</small></button>
+    <button class="tab" data-tab="cash"><span>▣</span><small>Caja</small></button>
+    <button class="tab" data-tab="charts"><span>▥</span><small>Gráficos</small></button>
+    <button class="tab" data-tab="settings"><span>⚙</span><small>Ajustes</small></button>
+  </nav>
+
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <!-- Orden estricto de carga (ver ARQUITECTURA.md) -->
+  <script defer src="./app.js?v=361"></script>
+  <script defer src="./parity.js?v=361"></script>
+  <script defer src="./documents.js?v=361"></script>
+  <script defer src="./improvements.js?v=361"></script>
+  <script defer src="./integrity.js?v=361"></script>
+  <script defer src="./quality.js?v=361"></script>
+  <script defer src="./maps.js?v=361"></script>
+  <script defer src="./routes.js?v=361"></script>
+  <script defer src="./google-client.js?v=361"></script>
+  <script defer src="./drive.js?v=361"></script>
+  <script defer src="./security.js?v=361"></script>
+  <script defer src="./workflow.js?v=361"></script>
+  <script defer src="./experience.js?v=361"></script>
+  <script defer src="./clarity.js?v=361"></script>
+  <script defer src="./enhancements.js?v=361"></script>
+</body>
+</html>
