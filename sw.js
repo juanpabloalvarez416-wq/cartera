@@ -1,4 +1,4 @@
-const CACHE = 'micartera-v410-revision';
+const CACHE = 'micartera-v420-revision';
 const FILES = [
   './',
   './index.html',
@@ -22,6 +22,7 @@ const FILES = [
   './experience.js',
   './clarity.js',
   './enhancements.js',
+  './pro-tools.js',
   './i18n.js',
   './manifest.json',
   './icon-192.png',

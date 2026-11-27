@@ -18,7 +18,7 @@
   const UI_LANG_KEY = 'micartera.ui.lang.v1';
   const MSG_LANG_KEY = 'micartera.ui.msgLang.v1';
   const PIX_CFG_KEY = 'micartera.pix.config.v1';
-  const VERSION_LABEL = '4.1.0';
+  const VERSION_LABEL = '4.2.0';
   const SAFARI_QUOTA_BYTES = 5 * 1024 * 1024;
 
   let clientFilter = 'all'; // all | active | late | clear
