@@ -15,7 +15,7 @@
 (function () {
   const THEME_KEY = 'micartera.ui.theme.v1';
   const PRIVACY_KEY = 'micartera.ui.privacy.v1';
-  const VERSION_LABEL = '3.8.0';
+  const VERSION_LABEL = '3.9.0';
   const SAFARI_QUOTA_BYTES = 5 * 1024 * 1024;
 
   let clientFilter = 'all'; // all | active | late | clear
@@ -600,6 +600,192 @@
   }
 
   /* ------------------------------------------------------------------------
+     6d. Gráficas SVG avanzadas (7 días, Dona de Cartera, Proyección, Top 5)
+         y Cola de Recordatorios WhatsApp del día
+     ------------------------------------------------------------------------ */
+  const REMINDER_CFG_KEY = 'micartera.reminders.cfg.v1';
+  const REMINDER_SENT_KEY = 'micartera.reminders.sent.v1';
+
+  function getReminderConfig() {
+    try {
+      const cfg = JSON.parse(localStorage.getItem(REMINDER_CFG_KEY) || '{}');
+      return { time: typeof cfg.time === 'string' && /^\d{2}:\d{2}$/.test(cfg.time) ? cfg.time : '08:30' };
+    } catch (_) { return { time: '08:30' }; }
+  }
+
+  function setReminderTime(timeStr) {
+    if (!/^\d{2}:\d{2}$/.test(String(timeStr || ''))) return;
+    try { localStorage.setItem(REMINDER_CFG_KEY, JSON.stringify({ time: timeStr })); } catch (_) {}
+    notify(`Hora objetivo de recordatorios guardada: ${timeStr}`);
+  }
+
+  function getSentTodaySet() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(REMINDER_SENT_KEY) || '{}');
+      if (saved && saved.date === today() && Array.isArray(saved.loanIds)) return new Set(saved.loanIds);
+    } catch (_) {}
+    return new Set();
+  }
+
+  function markReminderSent(lid) {
+    const set = getSentTodaySet();
+    set.add(lid);
+    try { localStorage.setItem(REMINDER_SENT_KEY, JSON.stringify({ date: today(), loanIds: [...set] })); } catch (_) {}
+  }
+
+  function buildLast7DaysData() {
+    const days = [];
+    const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const base = parseDate(today());
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i);
+      const iso = dateInput(d);
+      const amt = round(data.payments.filter((p) => p.date === iso).reduce((sum, p) => sum + Number(p.amount || 0), 0));
+      days.push({ iso, label: dayNames[d.getDay()], amount: amt, isToday: i === 0 });
+    }
+    const total7 = round(days.reduce((s, x) => s + x.amount, 0));
+    const avg7 = round(total7 / 7);
+    return { days, total7, avg7 };
+  }
+
+  function buildNext7DaysProjection() {
+    const base = parseDate(today());
+    const startIso = today();
+    const endDt = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 6);
+    const endIso = dateInput(endDt);
+    let projected = 0;
+    let installmentsCount = 0;
+    const active = (typeof normalLoans === 'function' ? normalLoans() : data.loans).filter((l) => balance(l) > 0.005);
+    for (const l of active) {
+      const dates = typeof dueDates === 'function' ? dueDates(l) : [];
+      const perQuota = total(l) / Math.max(1, l.count || dates.length || 1);
+      const bal = balance(l);
+      let loanAdd = 0;
+      for (const dt of dates) {
+        if (dt >= startIso && dt <= endIso) {
+          loanAdd += perQuota;
+          installmentsCount++;
+        }
+      }
+      projected += Math.min(bal, loanAdd);
+    }
+    return { projected: round(projected), installmentsCount };
+  }
+
+  function buildPortfolioBreakdown() {
+    let onTime = 0, overdue = 0, clavosAmt = 0;
+    for (const l of data.loans) {
+      const bal = balance(l);
+      if (bal <= 0.005) continue;
+      if (typeof isClavo === 'function' && isClavo(l)) {
+        clavosAmt += bal;
+      } else {
+        const late = overdueAmount(l);
+        if (late > 0.005) overdue += bal;
+        else onTime += bal;
+      }
+    }
+    const grand = round(onTime + overdue + clavosAmt);
+    return {
+      onTime: round(onTime),
+      overdue: round(overdue),
+      clavos: round(clavosAmt),
+      grand,
+      pctOnTime: grand > 0 ? Math.round((onTime / grand) * 100) : 0,
+      pctOverdue: grand > 0 ? Math.round((overdue / grand) * 100) : 0,
+      pctClavos: grand > 0 ? Math.round((clavosAmt / grand) * 100) : 0,
+    };
+  }
+
+  function render7DayBarChartSvg(stats) {
+    const maxVal = Math.max(1, ...stats.days.map((d) => d.amount));
+    const W = 320, H = 138, barW = 28, gap = 16, padL = 10, baseY = 108, maxH = 74;
+    const bars = stats.days.map((d, idx) => {
+      const x = padL + idx * (barW + gap);
+      const h = d.amount > 0 ? Math.max(6, Math.round((d.amount / maxVal) * maxH)) : 3;
+      const y = baseY - h;
+      const fill = d.isToday ? '#34d399' : (d.amount > 0 ? '#67b8ef' : '#334155');
+      const shortAmt = d.amount >= 1000 ? (d.amount / 1000).toFixed(1) + 'k' : (d.amount > 0 ? Math.round(d.amount) : '0');
+      return `<g>
+        <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="7" fill="${fill}" />
+        <text x="${x + barW / 2}" y="${y - 5}" text-anchor="middle" font-size="9" font-weight="700" fill="currentColor" opacity="0.85">${shortAmt}</text>
+        <text x="${x + barW / 2}" y="${baseY + 16}" text-anchor="middle" font-size="10" font-weight="${d.isToday ? '800' : '600'}" fill="currentColor" opacity="${d.isToday ? '1' : '0.65'}">${d.label}</text>
+      </g>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cobros de los últimos 7 días">
+      <line x1="6" y1="${baseY}" x2="${W - 6}" y2="${baseY}" stroke="currentColor" stroke-opacity="0.16" stroke-width="1" />
+      ${bars}
+    </svg>`;
+  }
+
+  function renderPortfolioDonutSvg(bd) {
+    const r = 44, cx = 60, cy = 60, C = 2 * Math.PI * r;
+    const totalAmt = Math.max(0.01, bd.grand);
+    const segs = [
+      { val: bd.onTime, color: '#34d399' },
+      { val: bd.overdue, color: '#fb7185' },
+      { val: bd.clavos, color: '#fbbf24' },
+    ];
+    let offset = 0;
+    const circles = bd.grand > 0 ? segs.map((s) => {
+      const len = (s.val / totalAmt) * C;
+      const out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="16" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
+      offset += len;
+      return out;
+    }).join('') : '';
+    return `<svg viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Distribución de cartera activa">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-opacity="0.14" stroke-width="16" />
+      ${circles}
+      <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="11" font-weight="800" fill="currentColor">${bd.pctOnTime}%</text>
+      <text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.65">Al día</text>
+    </svg>`;
+  }
+
+  function openReminderQueueModal() {
+    const cfg = getReminderConfig();
+    const sentSet = getSentTodaySet();
+    const day = today();
+    const active = (typeof normalLoans === 'function' ? normalLoans() : data.loans).filter((l) => balance(l) > 0.005);
+    const queue = active.filter((l) => {
+      const late = overdueAmount(l) > 0.005;
+      const dueToday = (typeof dueDates === 'function' ? dueDates(l) : []).includes(day);
+      return late || dueToday;
+    }).sort((a, b) => overdueAmount(b) - overdueAmount(a));
+
+    const rowsHtml = queue.length ? queue.map((l) => {
+      const c = client(l.clientId);
+      const hasPhone = !!cleanPhone(c?.phone);
+      const late = overdueAmount(l);
+      const isSent = sentSet.has(l.id);
+      return `<div class="mc-queue-row" data-queue-loan="${esc(l.id)}">
+        <div>
+          <b>${esc(c?.name || 'Cliente')}</b>
+          <div class="sub">${esc(l.title || 'Crédito')} · ${late > 0.005 ? 'Atraso ' + money(late) : 'Cuota de hoy'}</div>
+          ${isSent ? '<span class="mc-sent-badge">✓ Recordatorio enviado hoy</span>' : ''}
+        </div>
+        ${hasPhone
+          ? `<button type="button" class="btn ${isSent ? 'secondary' : 'mc-btn-wa'} small" data-action="mc-wa-queue:${esc(l.id)}">${isSent ? 'Reenviar' : '💬 Enviar'}</button>`
+          : `<span class="sub">Sin tel.</span>`}
+      </div>`;
+    }).join('') : `<div class="note">🎉 No hay cobros pendientes ni atrasados para recordar hoy.</div>`;
+
+    openModal(
+      '📲 Cola de recordatorios WhatsApp',
+      `<div class="note">Envía recordatorios uno por uno en 1 toque sin repetir clientes. Por seguridad de iPhone/WhatsApp, solo tocas «Enviar» en cada chat.</div>
+       <div class="field" style="margin:10px 0">
+         <label for="mcReminderTime">Hora objetivo diaria de recordatorio</label>
+         <input id="mcReminderTime" type="time" value="${esc(cfg.time)}">
+       </div>
+       <div class="sub" style="margin-bottom:8px">Pendientes hoy: <b>${queue.length}</b> · Ya enviados hoy: <b>${queue.filter((l) => sentSet.has(l.id)).length}</b></div>
+       <div>${rowsHtml}</div>`,
+      'Cerrar',
+      null
+    );
+
+    $('#mcReminderTime')?.addEventListener('change', (e) => setReminderTime(e.target.value));
+  }
+
+  /* ------------------------------------------------------------------------
      7. Hooks sobre vistas y acciones
      ------------------------------------------------------------------------ */
 
@@ -671,6 +857,18 @@
     updateCollectionsBadge();
     const root = $('#collections');
     if (!root) return;
+    const cfg = getReminderConfig();
+    if (!root.querySelector('.mc-reminder-bar')) {
+      root.insertAdjacentHTML(
+        'afterbegin',
+        `<div class="card mc-reminder-bar" style="margin-bottom:12px">
+          <div class="row">
+            <div><b>📲 Recordatorios WhatsApp</b><div class="sub">Envío en lote (hora meta: ${esc(cfg.time)})</div></div>
+            <button type="button" class="btn mc-btn-wa small" data-action="mc-reminder-queue">Abrir cola</button>
+          </div>
+        </div>`
+      );
+    }
     root.querySelectorAll('article.card').forEach((card) => {
       if (card.querySelector('[data-action^="mc-wa-remind:"]')) return;
       const payBtn = card.querySelector('[data-action^="pay:"],[data-action^="loan-detail:"]');
@@ -852,9 +1050,75 @@
       <div class="mc-kpi-card"><small>Ticket promedio</small><div class="mc-kpi-val">${money(avgTicket)}</div></div>
       <div class="mc-kpi-card"><small>Interés proyectado activo</small><div class="mc-kpi-val good">${money(projectedInterest)}</div></div>
     </section>`;
+    const weekStats = buildLast7DaysData();
+    const projStats = buildNext7DaysProjection();
+    const breakdown = buildPortfolioBreakdown();
+
+    // Top 5 clientes por saldo pendiente / atraso
+    const byClient = new Map();
+    for (const l of activeLoans) {
+      const cid = l.clientId;
+      const cur = byClient.get(cid) || { cid, name: client(cid)?.name || 'Cliente', phone: client(cid)?.phone || '', balance: 0, overdue: 0 };
+      cur.balance = round(cur.balance + balance(l));
+      cur.overdue = round(cur.overdue + overdueAmount(l));
+      byClient.set(cid, cur);
+    }
+    const topClients = [...byClient.values()].sort((a, b) => (b.overdue - a.overdue) || (b.balance - a.balance)).slice(0, 5);
+    const maxClientBal = Math.max(1, ...topClients.map((x) => x.balance));
+
+    const topHtml = topClients.length ? `<section class="mc-chart-card">
+      <div class="mc-chart-head"><h3>🏆 Top 5 clientes con mayor exposición</h3><small>Saldo / Atraso</small></div>
+      ${topClients.map((x) => {
+        const w = Math.max(6, Math.round((x.balance / maxClientBal) * 100));
+        return `<div class="mc-rank-row">
+          <div class="mc-rank-top">
+            <button type="button" class="btn ghost small" style="padding:2px 6px;border:0;text-align:left" data-action="client-detail:${esc(x.cid)}"><b>${esc(x.name)}</b></button>
+            <span class="mc-sensitive"><b>${money(x.balance)}</b>${x.overdue > 0.005 ? ` · <span style="color:var(--red)">${money(x.overdue)} mora</span>` : ''}</span>
+          </div>
+          <div class="mc-rank-bar"><div class="mc-rank-fill ${x.overdue > 0.005 ? 'late' : ''}" style="width:${w}%"></div></div>
+        </div>`;
+      }).join('')}
+    </section>` : '';
+
+    const analyticsHtml = `
+      ${kpiHtml}
+      <section class="mc-chart-card">
+        <div class="mc-chart-head">
+          <h3>📈 Cobros de los últimos 7 días</h3>
+          <small class="mc-sensitive">Total: <b>${money(weekStats.total7)}</b> · Prom: ${money(weekStats.avg7)}/día</small>
+        </div>
+        <div class="mc-svg-wrap">${render7DayBarChartSvg(weekStats)}</div>
+      </section>
+      <section class="mc-chart-card">
+        <div class="mc-chart-head">
+          <h3>🍩 Salud de la cartera activa</h3>
+          <small class="mc-sensitive">Total: <b>${money(breakdown.grand)}</b></small>
+        </div>
+        <div class="mc-donut-layout">
+          ${renderPortfolioDonutSvg(breakdown)}
+          <div class="mc-legend-list">
+            <div class="mc-legend-item"><span class="mc-legend-label"><i class="mc-dot" style="background:#34d399"></i>Al día (${breakdown.pctOnTime}%)</span><b class="mc-sensitive">${money(breakdown.onTime)}</b></div>
+            <div class="mc-legend-item"><span class="mc-legend-label"><i class="mc-dot" style="background:#fb7185"></i>En mora (${breakdown.pctOverdue}%)</span><b class="mc-sensitive">${money(breakdown.overdue)}</b></div>
+            <div class="mc-legend-item"><span class="mc-legend-label"><i class="mc-dot" style="background:#fbbf24"></i>Clavos (${breakdown.pctClavos}%)</span><b class="mc-sensitive">${money(breakdown.clavos)}</b></div>
+          </div>
+        </div>
+      </section>
+      <section class="mc-chart-card">
+        <div class="mc-chart-head">
+          <h3>🔮 Proyección próximos 7 días</h3>
+          <small>${projStats.installmentsCount} cuota(s) programada(s)</small>
+        </div>
+        <div class="row">
+          <div><div class="sub">Ingreso estimado si se cubren las cuotas programadas esta semana</div></div>
+          <b class="mc-kpi-val good mc-sensitive">${money(projStats.projected)}</b>
+        </div>
+      </section>
+      ${topHtml}
+    `;
+
     const summaryBar = root.querySelector('.compact-summary');
-    if (summaryBar) summaryBar.insertAdjacentHTML('afterend', kpiHtml);
-    else root.insertAdjacentHTML('afterbegin', kpiHtml);
+    if (summaryBar) summaryBar.insertAdjacentHTML('afterend', analyticsHtml);
+    else root.insertAdjacentHTML('afterbegin', analyticsHtml);
   };
 
   // 7i. Ajustes: Tema, CSV y Salud de almacenamiento
@@ -911,6 +1175,7 @@
     if (action === 'mc-share-cash') { shareOrCopyText('Resumen de Caja', buildCashShareText()); return; }
     if (action === 'mc-open-calc') { closeModal(); openLoanCalculator(); return; }
     if (action === 'mc-open-guide') { closeModal(); openDidacticGuide(); return; }
+    if (action === 'mc-reminder-queue') { closeModal(); openReminderQueueModal(); return; }
     if (action.startsWith('mc-go-tab:')) { closeModal(); if (typeof showTab === 'function') showTab(action.slice(10)); return; }
     if (action.startsWith('mc-theme:')) { setTheme(action.slice(9)); return; }
     if (action.startsWith('mc-client-filter:')) { clientFilter = action.slice(17); renderClients(); return; }
@@ -928,6 +1193,12 @@
     if (action.startsWith('mc-wa-receipt:')) {
       const l = loan(action.slice(14));
       if (l) openWhatsApp(client(l.clientId)?.phone, buildLastPaymentReceiptText(l));
+      return;
+    }
+    if (action.startsWith('mc-wa-queue:')) {
+      const lid = action.slice(12);
+      const l = loan(lid);
+      if (l) { markReminderSent(lid); openWhatsApp(client(l.clientId)?.phone, buildCollectionReminderText(l)); openReminderQueueModal(); }
       return;
     }
     if (action.startsWith('mc-wa-remind:')) {
@@ -963,5 +1234,9 @@
     openDidacticGuide,
     dailyCollectionStats,
     updateCollectionsBadge,
+    buildLast7DaysData,
+    buildNext7DaysProjection,
+    buildPortfolioBreakdown,
+    openReminderQueueModal,
   };
 })();
