@@ -1,77 +1,90 @@
 'use strict';
 /* ==========================================================================
-   Mi Cartera iPhone 3.6.0 — Mejoras funcionales y experiencia de usuario
+   Mi Cartera iPhone 3.7.0 — Mejoras integrales de productividad y UX
+   - Modo Privacidad (ocultar montos en la calle con 1 toque)
+   - Buscador Global instantáneo (clientes, teléfonos y créditos)
+   - Recordatorio de respaldo suave en Inicio si pasaron >3 días
+   - Botón rápido de recordatorio por WhatsApp en cada cobro pendiente
+   - Resumen diario de Caja compartible por WhatsApp / texto
    - Tema configurable (Oscuro / Claro / Automático)
    - WhatsApp y compartir recibos / estado de cuenta nativo iOS
    - Simulador / Calculadora de créditos con precarga a "Nuevo crédito"
    - Filtros rápidos en Clientes y ordenamiento en Créditos
-   - Exportación CSV (Excel / Numbers) de Créditos, Abonos y Caja
-   - KPIs de salud de cartera en Gráficos y monitor de cuota en Ajustes
-   No altera claves financieras de localStorage ni el formato de respaldos.
+   - Exportación CSV (Excel / Numbers) + KPIs de salud + monitor de cuota
    ========================================================================== */
 (function () {
   const THEME_KEY = 'micartera.ui.theme.v1';
-  const VERSION_LABEL = '3.6.1';
-  const SAFARI_QUOTA_BYTES = 5 * 1024 * 1024; // ~5 MB límite típico en Safari
+  const PRIVACY_KEY = 'micartera.ui.privacy.v1';
+  const VERSION_LABEL = '3.8.0';
+  const SAFARI_QUOTA_BYTES = 5 * 1024 * 1024;
 
   let clientFilter = 'all'; // all | active | late | clear
   let loanSort = 'recent';  // recent | balance | overdue | alpha
 
   /* ------------------------------------------------------------------------
-     1. Gestión de Tema (Oscuro / Claro / Automático)
+     1. Tema (Oscuro / Claro / Automático) y Modo Privacidad (ocultar saldos)
      ------------------------------------------------------------------------ */
   function getThemePref() {
     try {
       const v = localStorage.getItem(THEME_KEY);
       return v === 'light' || v === 'auto' || v === 'dark' ? v : 'dark';
-    } catch (_) {
-      return 'dark';
-    }
+    } catch (_) { return 'dark'; }
   }
 
   function resolveTheme(pref) {
     if (pref === 'auto') {
-      const prefersLight =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-color-scheme: light)').matches;
+      const prefersLight = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches;
       return prefersLight ? 'light' : 'dark';
     }
     return pref === 'light' ? 'light' : 'dark';
   }
 
   function applyTheme(pref) {
-    const mode = pref || getThemePref();
-    const resolved = resolveTheme(mode);
+    const resolved = resolveTheme(pref || getThemePref());
     document.documentElement.dataset.theme = resolved;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', resolved === 'light' ? '#f3f6f4' : '#0b1220');
-    }
+    if (metaTheme) metaTheme.setAttribute('content', resolved === 'light' ? '#f3f6f4' : '#0b1220');
   }
 
   function setTheme(pref) {
-    try {
-      localStorage.setItem(THEME_KEY, pref);
-    } catch (_) {}
+    try { localStorage.setItem(THEME_KEY, pref); } catch (_) {}
     applyTheme(pref);
-    if (typeof renderSettings === 'function' && $('#settings')?.classList.contains('active')) {
-      renderSettings();
-    }
+    if (typeof renderSettings === 'function' && $('#settings')?.classList.contains('active')) renderSettings();
     const labels = { dark: 'Tema oscuro', light: 'Tema claro', auto: 'Tema automático' };
     notify(`${labels[pref] || 'Tema'} activado`);
   }
 
+  function isPrivacyOn() {
+    try { return localStorage.getItem(PRIVACY_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function applyPrivacy(on) {
+    document.documentElement.dataset.privacy = on ? '1' : '0';
+    const btnEl = document.getElementById('mcPrivacyBtn');
+    if (btnEl) {
+      btnEl.textContent = on ? '🙈' : '👁';
+      btnEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btnEl.title = on ? 'Mostrar montos' : 'Ocultar montos (Modo privacidad)';
+    }
+  }
+
+  function togglePrivacy() {
+    const next = !isPrivacyOn();
+    try { localStorage.setItem(PRIVACY_KEY, next ? '1' : '0'); } catch (_) {}
+    applyPrivacy(next);
+    notify(next ? 'Modo privacidad activado (montos ocultos)' : 'Montos visibles');
+  }
+
   applyTheme();
+  applyPrivacy(isPrivacyOn());
+
   if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: light)');
-    const onMqChange = () => {
-      if (getThemePref() === 'auto') applyTheme('auto');
-    };
-    if (mq.addEventListener) mq.addEventListener('change', onMqChange);
+    if (mq.addEventListener) mq.addEventListener('change', () => { if (getThemePref() === 'auto') applyTheme('auto'); });
   }
 
   /* ------------------------------------------------------------------------
-     2. Utilidades de teléfono, WhatsApp y compartir recibos
+     2. Teléfono, WhatsApp, Recibos y Resumen de Caja
      ------------------------------------------------------------------------ */
   function cleanPhone(raw) {
     return String(raw || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
@@ -83,9 +96,7 @@
     const paidAmt = paid(l.id);
     const balAmt = balance(l);
     const lateAmt = overdueAmount(l);
-    const ps = data.payments
-      .filter((p) => p.loanId === l.id)
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const ps = data.payments.filter((p) => p.loanId === l.id).sort((a, b) => b.date.localeCompare(a.date));
     const lastPay = ps[0];
     const lines = [
       `📋 *Estado de cuenta — Mi Cartera*`,
@@ -96,25 +107,17 @@
       `Pagado: ${money(paidAmt)}`,
       `Saldo pendiente: *${money(balAmt)}*`,
     ];
-    if (lateAmt > 0.005) {
-      lines.push(`Atraso actual: ${money(lateAmt)}`);
-    } else if (balAmt <= 0.005) {
-      lines.push(`Estado: ✅ Pagado`);
-    } else {
-      lines.push(`Estado: Al día`);
-    }
-    if (lastPay) {
-      lines.push(`Último abono: ${money(lastPay.amount)} (${fmtDate(lastPay.date)})`);
-    }
-    lines.push(`Fecha del resumen: ${fmtDate(today())}`);
+    if (lateAmt > 0.005) lines.push(`Atraso actual: ${money(lateAmt)}`);
+    else if (balAmt <= 0.005) lines.push(`Estado: ✅ Pagado`);
+    else lines.push(`Estado: Al día`);
+    if (lastPay) lines.push(`Último abono: ${money(lastPay.amount)} (${fmtDate(lastPay.date)})`);
+    lines.push(`Fecha: ${fmtDate(today())}`);
     return lines.join('\n');
   }
 
   function buildLastPaymentReceiptText(l) {
     const c = client(l.clientId);
-    const ps = data.payments
-      .filter((p) => p.loanId === l.id)
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const ps = data.payments.filter((p) => p.loanId === l.id).sort((a, b) => b.date.localeCompare(a.date));
     const lastPay = ps[0];
     if (!lastPay) return buildLoanSummaryText(l);
     const lines = [
@@ -129,170 +132,194 @@
     return lines.join('\n');
   }
 
+  function buildCollectionReminderText(l) {
+    const c = client(l.clientId);
+    const bal = balance(l);
+    const late = overdueAmount(l);
+    const suggested = typeof suggestedPayment === 'function' ? suggestedPayment(l) : Math.min(bal, total(l) / Math.max(1, l.count || 1));
+    const lines = [
+      `Hola ${c?.name || ''}, te saluda Mi Cartera.`,
+      `Te recordamos tu cuota de *${l.title || 'tu crédito'}*.`,
+      late > 0.005
+        ? `Atraso acumulado: *${money(late)}* · Cuota sugerida: ${money(suggested)}`
+        : `Cuota de hoy: *${money(suggested)}*`,
+      `Saldo pendiente total: ${money(bal)}.`,
+      `¡Muchas gracias!`,
+    ];
+    return lines.join('\n');
+  }
+
+  function buildCashShareText() {
+    const routeName = window.miCarteraRoutes?.getRegistry?.()?.routes?.find((r) => r.id === window.miCarteraRoutes.getActiveId())?.name || 'Ruta principal';
+    const s = typeof cashSummary === 'function' ? cashSummary() : { base: Number(data.cashBase) || 0, collected: 0, income: 0, expenses: 0, balance: Number(data.cashBase) || 0 };
+    const lines = [
+      `💼 *Resumen de Caja — ${routeName}*`,
+      `Fecha: ${fmtDate(today())}`,
+      `Base inicial: ${money(s.base ?? data.cashBase ?? 0)}`,
+      `Cobrado en el periodo: ${money(s.collected ?? 0)}`,
+      `Otros ingresos: ${money(s.income ?? 0)}`,
+      `Egresos / desembolsos: ${money(s.expenses ?? 0)}`,
+      `Saldo actual en Caja: *${money(s.balance ?? s.available ?? 0)}*`,
+    ];
+    return lines.join('\n');
+  }
+
   function openWhatsApp(phone, text) {
     const digits = cleanPhone(phone);
     const encoded = encodeURIComponent(text || '');
-    const url = digits
-      ? `https://wa.me/${digits}?text=${encoded}`
-      : `https://wa.me/?text=${encoded}`;
+    const url = digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   async function shareOrCopyText(title, text) {
     if (navigator.share) {
-      try {
-        await navigator.share({ title, text });
-        return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-      }
+      try { await navigator.share({ title, text }); return; }
+      catch (err) { if (err && err.name === 'AbortError') return; }
     }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(text);
-        notify('Resumen copiado al portapapeles');
+        notify('Texto copiado al portapapeles');
         return;
       }
     } catch (_) {}
     const ta = document.createElement('textarea');
     ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
+    ta.style.cssText = 'position:fixed;opacity:0';
     document.body.appendChild(ta);
     ta.select();
-    try {
-      document.execCommand('copy');
-      notify('Resumen copiado al portapapeles');
-    } catch (_) {
-      notify('No se pudo copiar automáticamente');
-    } finally {
-      ta.remove();
-    }
+    try { document.execCommand('copy'); notify('Texto copiado al portapapeles'); }
+    catch (_) { notify('No se pudo copiar automáticamente'); }
+    finally { ta.remove(); }
   }
 
   /* ------------------------------------------------------------------------
-     3. Exportación CSV compatible con Excel y Apple Numbers (UTF-8 BOM)
+     3. Buscador Global Instantáneo (Clientes + Créditos desde cualquier vista)
+     ------------------------------------------------------------------------ */
+  function openGlobalSearch() {
+    openModal(
+      '🔍 Buscar en tu cartera',
+      `<input id="mcGlobalSearchInput" class="search" type="search" placeholder="Nombre, teléfono, documento o crédito…" autocomplete="off" style="margin-bottom:12px">
+       <div id="mcGlobalSearchResults" class="mc-global-results">
+         <p class="sub">Escribe al menos 1 carácter para buscar clientes o créditos al instante.</p>
+       </div>`,
+      'Cerrar',
+      null
+    );
+
+    const input = $('#mcGlobalSearchInput');
+    const resultsBox = $('#mcGlobalSearchResults');
+    if (!input || !resultsBox) return;
+
+    const renderMatches = (term) => {
+      const q = term.trim().toLowerCase();
+      if (!q) {
+        resultsBox.innerHTML = `<p class="sub">Escribe un nombre, teléfono o título de crédito. Tienes <b>${data.clients.length}</b> cliente(s) y <b>${data.loans.length}</b> crédito(s) en esta ruta.</p>`;
+        return;
+      }
+      const matchedClients = data.clients
+        .filter((c) => `${c.name} ${c.phone || ''} ${c.document || ''}`.toLowerCase().includes(q))
+        .slice(0, 8);
+      const matchedLoans = data.loans
+        .filter((l) => `${l.title || ''} ${client(l.clientId)?.name || ''}`.toLowerCase().includes(q))
+        .slice(0, 8);
+
+      if (!matchedClients.length && !matchedLoans.length) {
+        resultsBox.innerHTML = `<div class="empty"><b>Sin resultados</b><p class="sub">No hay coincidencias para «${esc(term)}».</p></div>`;
+        return;
+      }
+
+      const clientRows = matchedClients.map((c) => {
+        const activeDebt = data.loans.filter((l) => l.clientId === c.id).reduce((s, l) => s + balance(l), 0);
+        return `<div class="mc-search-row">
+          <div><b>${esc(c.name)}</b><div class="sub">${esc(c.phone || 'Sin teléfono')} · Saldo: <span class="mc-sensitive">${money(activeDebt)}</span></div></div>
+          <div class="mc-search-btns">
+            <button type="button" class="btn secondary small" data-action="client-detail:${esc(c.id)}">Abrir</button>
+            ${cleanPhone(c.phone) ? `<button type="button" class="btn mc-btn-wa small" data-action="mc-wa-client:${esc(c.id)}">💬</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+
+      const loanRows = matchedLoans.map((l) => {
+        const c = client(l.clientId);
+        const bal = balance(l);
+        return `<div class="mc-search-row">
+          <div><b>${esc(l.title || 'Crédito')}</b><div class="sub">${esc(c?.name || 'Cliente')} · Saldo: <span class="mc-sensitive">${money(bal)}</span></div></div>
+          <div class="mc-search-btns">
+            <button type="button" class="btn secondary small" data-action="loan-detail:${esc(l.id)}">Ver</button>
+            ${bal > 0.005 ? `<button type="button" class="btn primary small" data-action="pay:${esc(l.id)}">Cobrar</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+
+      resultsBox.innerHTML =
+        (clientRows ? `<div class="mc-search-group">Clientes</div>${clientRows}` : '') +
+        (loanRows ? `<div class="mc-search-group">Créditos</div>${loanRows}` : '');
+    };
+
+    input.addEventListener('input', (e) => renderMatches(e.target.value));
+    renderMatches('');
+    setTimeout(() => input.focus(), 60);
+  }
+
+  /* ------------------------------------------------------------------------
+     4. Exportación CSV compatible con Excel y Apple Numbers (UTF-8 BOM)
      ------------------------------------------------------------------------ */
   function csvCell(val) {
     const str = String(val ?? '');
-    if (/[",\n\r;]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
+    return /[",\n\r;]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
   }
 
   function downloadCsv(filename, headers, rows) {
-    const lines = [
-      headers.map(csvCell).join(','),
-      ...rows.map((r) => r.map(csvCell).join(',')),
-    ];
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
-      type: 'text/csv;charset=utf-8;',
-    });
+    const lines = [headers.map(csvCell).join(','), ...rows.map((r) => r.map(csvCell).join(','))];
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => {
-      a.remove();
-      URL.revokeObjectURL(url);
-    }, 300);
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 300);
     notify(`Archivo ${filename} generado`);
   }
 
   function exportCsv(kind) {
     const stamp = today();
     if (kind === 'loans') {
-      const headers = [
-        'Cliente',
-        'Teléfono',
-        'Crédito',
-        'Fecha inicio',
-        'Frecuencia',
-        'Cuotas',
-        'Capital',
-        'Interés %',
-        'Total a pagar',
-        'Pagado',
-        'Saldo',
-        'Atraso',
-        'Estado',
-      ];
+      const headers = ['Cliente', 'Teléfono', 'Crédito', 'Fecha inicio', 'Frecuencia', 'Cuotas', 'Capital', 'Interés %', 'Total a pagar', 'Pagado', 'Saldo', 'Atraso', 'Estado'];
       const rows = data.loans.map((l) => {
         const c = client(l.clientId);
         const bal = balance(l);
         const late = overdueAmount(l);
-        const status =
-          typeof isClavo === 'function' && isClavo(l)
-            ? 'Clavo'
-            : bal <= 0.005
-            ? 'Pagado'
-            : late > 0.005
-            ? 'En mora'
-            : 'Al día';
-        return [
-          c?.name || '',
-          c?.phone || '',
-          l.title || 'Crédito',
-          l.startDate || '',
-          l.frequency || 'daily',
-          l.count || 0,
-          Number(l.principal || 0).toFixed(2),
-          Number(l.interest || 0).toFixed(2),
-          total(l).toFixed(2),
-          paid(l.id).toFixed(2),
-          bal.toFixed(2),
-          late.toFixed(2),
-          status,
-        ];
+        const status = typeof isClavo === 'function' && isClavo(l) ? 'Clavo' : bal <= 0.005 ? 'Pagado' : late > 0.005 ? 'En mora' : 'Al día';
+        return [c?.name || '', c?.phone || '', l.title || 'Crédito', l.startDate || '', l.frequency || 'daily', l.count || 0, Number(l.principal || 0).toFixed(2), Number(l.interest || 0).toFixed(2), total(l).toFixed(2), paid(l.id).toFixed(2), bal.toFixed(2), late.toFixed(2), status];
       });
       downloadCsv(`micartera-creditos-${stamp}.csv`, headers, rows);
       return;
     }
-
     if (kind === 'payments') {
       const headers = ['Fecha', 'Cliente', 'Crédito', 'Monto', 'Nota'];
-      const rows = [...data.payments]
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .map((p) => {
-          const l = loan(p.loanId);
-          const c = l ? client(l.clientId) : null;
-          return [
-            p.date || '',
-            c?.name || '',
-            l?.title || '',
-            Number(p.amount || 0).toFixed(2),
-            p.notes || '',
-          ];
-        });
+      const rows = [...data.payments].sort((a, b) => b.date.localeCompare(a.date)).map((p) => {
+        const l = loan(p.loanId);
+        const c = l ? client(l.clientId) : null;
+        return [p.date || '', c?.name || '', l?.title || '', Number(p.amount || 0).toFixed(2), p.notes || ''];
+      });
       downloadCsv(`micartera-abonos-${stamp}.csv`, headers, rows);
       return;
     }
-
     if (kind === 'cash') {
       const headers = ['Fecha', 'Tipo', 'Concepto', 'Monto', 'Nota'];
-      const rows = [...(data.movements || [])]
-        .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-        .map((m) => [
-          m.date || '',
-          m.type || '',
-          m.title || m.category || '',
-          Number(m.amount || 0).toFixed(2),
-          m.notes || '',
-        ]);
+      const rows = [...(data.movements || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((m) => [m.date || '', m.kind || m.type || '', m.title || m.category || '', Number(m.amount || 0).toFixed(2), m.notes || '']);
       downloadCsv(`micartera-caja-${stamp}.csv`, headers, rows);
     }
   }
 
   /* ------------------------------------------------------------------------
-     4. Calculadora / Simulador interactivo de créditos
+     5. Calculadora / Simulador interactivo de créditos
      ------------------------------------------------------------------------ */
   function estimateEndDate(startStr, count, freq) {
     const dt = parseDate(startStr || today());
-    const n = Math.max(1, parseInt(count, 10) || 1);
-    const step = Math.max(0, n - 1);
+    const step = Math.max(0, (parseInt(count, 10) || 1) - 1);
     if (freq === 'daily') dt.setDate(dt.getDate() + step);
     else if (freq === 'weekly') dt.setDate(dt.getDate() + step * 7);
     else if (freq === 'fortnightly') dt.setDate(dt.getDate() + step * 14);
@@ -305,23 +332,13 @@
     openModal(
       'Simulador de crédito',
       `<form id="mcCalcForm" class="form">
-        <div class="field">
-          <label for="calcPrincipal">Capital a prestar</label>
-          <input id="calcPrincipal" type="number" inputmode="decimal" min="1" step="any" value="1000">
+        <div class="field"><label for="calcPrincipal">Capital a prestar</label><input id="calcPrincipal" type="number" inputmode="decimal" min="1" step="any" value="1000"></div>
+        <div class="mc-calc-grid">
+          <div class="field" style="margin:0"><label for="calcInterest">Interés fijo (%)</label><input id="calcInterest" type="number" inputmode="decimal" min="0" step="any" value="20"></div>
+          <div class="field" style="margin:0"><label for="calcCount">Cantidad de cuotas</label><input id="calcCount" type="number" inputmode="numeric" min="1" max="365" step="1" value="20"></div>
         </div>
         <div class="mc-calc-grid">
-          <div class="field" style="margin:0">
-            <label for="calcInterest">Interés fijo (%)</label>
-            <input id="calcInterest" type="number" inputmode="decimal" min="0" step="any" value="20">
-          </div>
-          <div class="field" style="margin:0">
-            <label for="calcCount">Cantidad de cuotas</label>
-            <input id="calcCount" type="number" inputmode="numeric" min="1" max="365" step="1" value="20">
-          </div>
-        </div>
-        <div class="mc-calc-grid">
-          <div class="field" style="margin:0">
-            <label for="calcFreq">Frecuencia</label>
+          <div class="field" style="margin:0"><label for="calcFreq">Frecuencia</label>
             <select id="calcFreq">
               <option value="daily" selected>Diaria</option>
               <option value="weekly">Semanal</option>
@@ -329,10 +346,7 @@
               <option value="monthly">Mensual</option>
             </select>
           </div>
-          <div class="field" style="margin:0">
-            <label for="calcStart">Fecha inicio</label>
-            <input id="calcStart" type="date" value="${today()}">
-          </div>
+          <div class="field" style="margin:0"><label for="calcStart">Fecha inicio</label><input id="calcStart" type="date" value="${today()}"></div>
         </div>
         <div class="mc-calc-grid" id="mcCalcPreview">
           <div class="mc-calc-card highlight"><small>Cuota estimada</small><div class="mc-calc-val" id="outInstallment">—</div></div>
@@ -359,7 +373,6 @@
       const totalPay = round(principal + gain);
       const perQuota = round(totalPay / count);
       const endDate = estimateEndDate(startDate, count, freq);
-
       if ($('#outInstallment')) $('#outInstallment').textContent = money(perQuota);
       if ($('#outTotal')) $('#outTotal').textContent = money(totalPay);
       if ($('#outGain')) $('#outGain').textContent = money(gain);
@@ -369,33 +382,21 @@
 
     ['calcPrincipal', 'calcInterest', 'calcCount', 'calcFreq', 'calcStart'].forEach((fid) => {
       const el = $('#' + fid);
-      if (el) {
-        el.addEventListener('input', update);
-        el.addEventListener('change', update);
-      }
+      if (el) { el.addEventListener('input', update); el.addEventListener('change', update); }
     });
     update();
 
     $('#mcCalcCreateBtn')?.addEventListener('click', () => {
       const vals = update();
       closeModal();
-      if (!data.clients.length) {
-        notify('Primero registra un cliente');
-        addClient();
-        return;
-      }
+      if (!data.clients.length) { notify('Primero registra un cliente'); addClient(); return; }
       addLoan();
-      // Rellenar el formulario del nuevo crédito recién abierto
       setTimeout(() => {
         const form = $('#activeForm');
         if (!form) return;
         const setVal = (name, value) => {
           const inp = form.querySelector(`[name="${name}"]`);
-          if (inp) {
-            inp.value = String(value);
-            inp.dispatchEvent(new Event('input', { bubbles: true }));
-            inp.dispatchEvent(new Event('change', { bubbles: true }));
-          }
+          if (inp) { inp.value = String(value); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
         };
         setVal('principal', vals.principal);
         setVal('interest', vals.interest);
@@ -407,12 +408,7 @@
 
     $('#mcCalcShareBtn')?.addEventListener('click', () => {
       const v = update();
-      const freqNames = {
-        daily: 'Diaria',
-        weekly: 'Semanal',
-        fortnightly: 'Quincenal',
-        monthly: 'Mensual',
-      };
+      const freqNames = { daily: 'Diaria', weekly: 'Semanal', fortnightly: 'Quincenal', monthly: 'Mensual' };
       const text = [
         '🧮 *Simulación de crédito — Mi Cartera*',
         `Capital: ${money(v.principal)}`,
@@ -427,293 +423,471 @@
   }
 
   /* ------------------------------------------------------------------------
-     5. Monitor de almacenamiento local (cuota Safari)
+     6. Monitor de almacenamiento Safari
      ------------------------------------------------------------------------ */
   function storageDiagnostics() {
-    let totalBytes = 0;
-    let keysCount = 0;
+    let totalBytes = 0, keysCount = 0;
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (!k || !k.startsWith('micartera')) continue;
-        const v = localStorage.getItem(k) || '';
-        totalBytes += (k.length + v.length) * 2; // UTF-16 aproximado en navegador
+        totalBytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
         keysCount += 1;
       }
     } catch (_) {}
     const kb = Math.round(totalBytes / 1024);
     const pct = Math.min(100, Math.round((totalBytes / SAFARI_QUOTA_BYTES) * 100));
-    const level = pct >= 80 ? 'bad' : pct >= 55 ? 'warn' : 'good';
-    return { totalBytes, kb, pct, level, keysCount };
+    return { totalBytes, kb, pct, level: pct >= 80 ? 'bad' : pct >= 55 ? 'warn' : 'good', keysCount };
   }
 
   /* ------------------------------------------------------------------------
-     6. Hooks no invasivos sobre vistas y modales existentes
+     6b. Reabrir Caja de hoy (si se cerró antes de terminar la jornada)
+     ------------------------------------------------------------------------ */
+  function reopenCashToday() {
+    if (typeof isDayClosed !== 'function' || !isDayClosed()) {
+      notify('La Caja ya está abierta.');
+      return;
+    }
+    const day = today();
+    const todayCloses = (data.closes || []).filter((c) =>
+      typeof closeBusinessDate === 'function' ? closeBusinessDate(c) === day : c.date === day
+    );
+    if (!todayCloses.length) {
+      notify('No se encontró un cierre de hoy para reabrir.');
+      return;
+    }
+    const closedTime = todayCloses[todayCloses.length - 1]?.closedAt
+      ? new Date(todayCloses[todayCloses.length - 1].closedAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    openModal(
+      '🔓 Reabrir Caja de hoy',
+      `<div class="note">Cerraste la Caja hoy${closedTime ? ' a las ' + esc(closedTime) : ''}.</div>
+       <p class="sub">Al reabrir la Caja se anulará el cierre parcial de hoy (<b>${esc(fmtDate(day))}</b>) para que puedas registrar pagos, créditos, renovaciones o movimientos adicionales.</p>
+       <p class="sub"><b>Tus pagos, créditos y saldos anteriores NO se borran.</b> Cuando termines tu jornada, podrás volver a cerrar la Caja normalmente.</p>`,
+      'Sí, reabrir Caja',
+      () => {
+        const previousCloses = data.closes.slice();
+        data.closes = data.closes.filter((c) =>
+          typeof closeBusinessDate === 'function' ? closeBusinessDate(c) !== day : c.date !== day
+        );
+        try {
+          if (!save()) {
+            data.closes = previousCloses;
+            notify('No se pudo guardar la reapertura de Caja.');
+            return;
+          }
+        } catch (err) {
+          data.closes = previousCloses;
+          alert('No se pudo reabrir la Caja: ' + String(err?.message || err));
+          return;
+        }
+        closeModal();
+        render();
+        notify('🔓 Caja reabierta: ya puedes registrar cobros, créditos y movimientos.');
+      }
+    );
+  }
+
+  /* ------------------------------------------------------------------------
+     6c. Guía didáctica interactiva, Badge de Cobros y Chips de monto rápido
+     ------------------------------------------------------------------------ */
+  function dailyCollectionStats() {
+    const day = today();
+    const active = (typeof normalLoans === 'function' ? normalLoans() : data.loans).filter((l) => balance(l) > 0.005);
+    let dueOrLate = 0;
+    let overdueCount = 0;
+    let paidTodayCount = 0;
+    const paidTodayLoanIds = new Set(data.payments.filter((p) => p.date === day).map((p) => p.loanId));
+
+    for (const l of active) {
+      const late = overdueAmount(l) > 0.005;
+      const dates = typeof dueDates === 'function' ? dueDates(l) : [];
+      const dueToday = dates.includes(day);
+      if (late) overdueCount++;
+      if (late || dueToday) {
+        dueOrLate++;
+        if (paidTodayLoanIds.has(l.id)) paidTodayCount++;
+      }
+    }
+    const pendingNow = Math.max(0, dueOrLate - paidTodayCount);
+    const pct = dueOrLate > 0 ? Math.min(100, Math.round((paidTodayCount / dueOrLate) * 100)) : (paidTodayLoanIds.size > 0 ? 100 : 0);
+    return { dueOrLate, overdueCount, paidTodayCount, pendingNow, pct, totalActive: active.length };
+  }
+
+  function updateCollectionsBadge() {
+    const tab = document.querySelector('.tabbar .tab[data-tab="collections"]');
+    if (!tab) return;
+    let badge = tab.querySelector('.mc-tab-badge');
+    const st = dailyCollectionStats();
+    if (st.pendingNow <= 0) {
+      if (badge) badge.remove();
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'mc-tab-badge';
+      tab.appendChild(badge);
+    }
+    badge.textContent = st.pendingNow > 99 ? '99+' : String(st.pendingNow);
+    badge.classList.toggle('ok', st.overdueCount === 0);
+  }
+
+  function openDidacticGuide() {
+    openModal(
+      '🎓 Guía rápida de Mi Cartera',
+      `<p class="sub">Toca cualquier paso para ir directamente a esa función:</p>
+       <div class="mc-onboard-step">
+         <div><b>1. Registra tus clientes</b><div class="sub">Guarda nombre, teléfono (para WhatsApp), ubicación y documentos.</div></div>
+         <button type="button" class="btn secondary small" data-action="add-client">Crear</button>
+       </div>
+       <div class="mc-onboard-step">
+         <div><b>2. Simula o crea un crédito</b><div class="sub">Calcula cuotas e interés al instante y crea el préstamo en 1 toque.</div></div>
+         <button type="button" class="btn secondary small" data-action="mc-open-calc">Simular</button>
+       </div>
+       <div class="mc-onboard-step">
+         <div><b>3. Cobra rápido en la calle</b><div class="sub">En <b>Cobros</b> verás a quién toca hoy, con botones de monto rápido y recordatorio WhatsApp.</div></div>
+         <button type="button" class="btn secondary small" data-action="mc-go-tab:collections">Ir a Cobros</button>
+       </div>
+       <div class="mc-onboard-step">
+         <div><b>4. Controla y reabre tu Caja</b><div class="sub">Cierra tu jornada en <b>Caja</b>; si olvidaste un pago, usa <b>🔓 Abrir Caja</b> el mismo día.</div></div>
+         <button type="button" class="btn secondary small" data-action="mc-go-tab:cash">Ir a Caja</button>
+       </div>
+       <div class="mc-onboard-step">
+         <div><b>5. Guarda tu respaldo en 1 toque</b><div class="sub">Envía tu copia a Google Drive, iCloud o AirDrop sin configuraciones técnicas.</div></div>
+         <button type="button" class="btn primary small" data-action="drive-quick-save">Respaldar</button>
+       </div>
+       <div class="note"><b>Atajos en la barra superior:</b> toca <b>🔍</b> para buscar rápido cualquier cliente o crédito y <b>👁</b> para ocultar montos en público.</div>`,
+      'Entendido',
+      () => closeModal()
+    );
+  }
+
+  function attachQuickAmountChips() {
+    setTimeout(() => {
+      const form = $('#activeForm');
+      if (!form) return;
+      const loanSel = form.querySelector('[name="loanId"]');
+      const amtInput = form.querySelector('[name="amount"]');
+      if (!loanSel || !amtInput || form.querySelector('.mc-quick-amounts')) return;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'mc-quick-amounts';
+      amtInput.insertAdjacentElement('afterend', wrap);
+
+      const refreshChips = () => {
+        const l = loan(loanSel.value);
+        if (!l) { wrap.innerHTML = ''; return; }
+        const bal = round(balance(l));
+        const late = round(overdueAmount(l));
+        const sug = typeof suggestedPayment === 'function' ? round(suggestedPayment(l)) : round(Math.min(bal, total(l) / Math.max(1, l.count || 1)));
+        const chips = [];
+        if (sug > 0 && sug < bal) chips.push({ label: `Cuota: ${money(sug)}`, val: sug });
+        if (late > 0.005 && Math.abs(late - sug) > 0.009 && late < bal) chips.push({ label: `Atraso: ${money(late)}`, val: late });
+        if (bal > 0) chips.push({ label: `Liquidar: ${money(bal)}`, val: bal });
+        wrap.innerHTML = chips.map((ch) => `<button type="button" class="mc-amt-chip" data-quick-amt="${ch.val}">${esc(ch.label)}</button>`).join('');
+      };
+
+      wrap.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-quick-amt]');
+        if (!b) return;
+        amtInput.value = b.getAttribute('data-quick-amt');
+        amtInput.dispatchEvent(new Event('input', { bubbles: true }));
+        amtInput.focus();
+      });
+      loanSel.addEventListener('change', refreshChips);
+      refreshChips();
+    }, 30);
+  }
+
+  /* ------------------------------------------------------------------------
+     7. Hooks sobre vistas y acciones
      ------------------------------------------------------------------------ */
 
-  // 6a. Clientes: filtros rápidos (Todos / Con deuda / En mora / Sin deuda)
+  // 7a. Inicio: recordatorio discreto de respaldo si pasaron >3 días con cartera activa
+  const origRenderDashboard = renderDashboard;
+  renderDashboard = function () {
+    origRenderDashboard();
+    updateCollectionsBadge();
+    const root = $('#dashboard');
+    if (!root) return;
+
+    // Panel visual de atajos rápidos (1 toque)
+    const shortcutsHtml = `<section class="mc-shortcuts-grid" aria-label="Atajos rápidos">
+      <button type="button" class="mc-shortcut-tile accent" data-action="choose-payment"><span class="mc-shortcut-ico">💵</span><span>Cobrar</span></button>
+      <button type="button" class="mc-shortcut-tile" data-action="add-client"><span class="mc-shortcut-ico">👤</span><span>Cliente</span></button>
+      <button type="button" class="mc-shortcut-tile" data-action="add-loan"><span class="mc-shortcut-ico">▤</span><span>Crédito</span></button>
+      <button type="button" class="mc-shortcut-tile" data-action="mc-open-calc"><span class="mc-shortcut-ico">🧮</span><span>Simular</span></button>
+    </section>`;
+
+    const st = dailyCollectionStats();
+    const progressHtml = data.loans.length > 0 ? `<section class="mc-day-progress">
+      <div class="mc-day-progress-head">
+        <div><b>🎯 Meta de cobros de hoy</b><div class="sub">${st.dueOrLate > 0 ? `${st.paidTodayCount} de ${st.dueOrLate} cubiertos · quedan ${st.pendingNow}` : 'Sin cobros atrasados ni pendientes hoy'}</div></div>
+        <button type="button" class="btn secondary small" data-action="mc-go-tab:collections">Cobros →</button>
+      </div>
+      <div class="mc-day-progress-bar"><div class="mc-day-progress-fill" style="width:${Math.max(st.dueOrLate > 0 ? 4 : 100, st.pct)}%"></div></div>
+    </section>` : '';
+
+    const onboardHtml = data.clients.length === 0 ? `<div class="card mc-onboard-card">
+      <div class="row"><div class="cardtitle">👋 Empieza en 3 pasos sencillos</div><button type="button" class="btn ghost small" data-action="mc-open-guide">Ver guía</button></div>
+      <div class="mc-onboard-step"><div><b>1. Crea tu primer cliente</b><div class="sub">Nombre y teléfono para recordatorios.</div></div><button type="button" class="btn primary small" data-action="add-client">＋ Cliente</button></div>
+      <div class="mc-onboard-step"><div><b>2. Simula y crea un crédito</b><div class="sub">Calcula cuotas e interés al instante.</div></div><button type="button" class="btn secondary small" data-action="mc-open-calc">🧮 Simular</button></div>
+      <div class="mc-onboard-step"><div><b>3. ¿Vienes de otro celular?</b><div class="sub">Trae tu respaldo JSON con un toque.</div></div><button type="button" class="btn secondary small" data-action="import-backup">📥 Importar</button></div>
+    </div>` : '';
+
+    const heroEl = root.querySelector('.hero-cash') || root.querySelector('.mc-overview');
+    if (heroEl) heroEl.insertAdjacentHTML('afterend', shortcutsHtml + progressHtml + onboardHtml);
+    else root.insertAdjacentHTML('afterbegin', shortcutsHtml + progressHtml + onboardHtml);
+    if (typeof isDayClosed === 'function' && isDayClosed()) {
+      const hero = root.querySelector('.hero-cash') || root.querySelector('.mc-overview');
+      const reopenBanner = `<div class="card mc-backup-nudge" style="border-color:var(--green)!important">
+        <div class="row">
+          <div><b>🔒 Caja cerrada por hoy</b><div class="sub">¿Necesitas ingresar pagos o movimientos?</div></div>
+          <button type="button" class="btn primary small" data-action="mc-reopen-cash">🔓 Abrir Caja</button>
+        </div>
+      </div>`;
+      if (hero) hero.insertAdjacentHTML('afterend', reopenBanner);
+      else root.insertAdjacentHTML('afterbegin', reopenBanner);
+    }
+    const days = window.MiCarteraDriveTest?.daysSinceLastBackup?.() ?? 0;
+    if (data.loans.length > 0 && days >= 3) {
+      const label = days === Infinity ? 'Aún no has guardado una copia de seguridad.' : `Llevas ${days} días sin guardar un respaldo.`;
+      root.insertAdjacentHTML(
+        'beforeend',
+        `<div class="card mc-backup-nudge">
+          <div class="row">
+            <div><b>🛡 Protege tu cartera</b><div class="sub">${esc(label)}</div></div>
+            <button type="button" class="btn primary small" data-action="drive-quick-save">Guardar copia</button>
+          </div>
+        </div>`
+      );
+    }
+  };
+
+  // 7b. Cobros: botón rápido "💬 Recordar" en cada tarjeta de cobro
+  const origRenderCollections = renderCollections;
+  renderCollections = function () {
+    origRenderCollections();
+    updateCollectionsBadge();
+    const root = $('#collections');
+    if (!root) return;
+    root.querySelectorAll('article.card').forEach((card) => {
+      if (card.querySelector('[data-action^="mc-wa-remind:"]')) return;
+      const payBtn = card.querySelector('[data-action^="pay:"],[data-action^="loan-detail:"]');
+      if (!payBtn) return;
+      const act = payBtn.getAttribute('data-action') || '';
+      const lid = act.slice(act.indexOf(':') + 1);
+      const l = loan(lid);
+      const c = l ? client(l.clientId) : null;
+      if (!l || !c || !cleanPhone(c.phone)) return;
+      const actionsBox = card.querySelector('.collection-actions') || card.querySelector('.stickyactions');
+      if (actionsBox) {
+        actionsBox.insertAdjacentHTML('beforeend', `<button type="button" class="btn mc-btn-wa" data-action="mc-wa-remind:${esc(lid)}">💬 Recordar</button>`);
+      }
+    });
+  };
+
+  // 7c. Caja: botón "📤 Compartir resumen de Caja"
+  const origRenderCash = renderCash;
+  renderCash = function () {
+    origRenderCash();
+    const root = $('#cash');
+    if (!root) return;
+    if (typeof isDayClosed === 'function' && isDayClosed()) {
+      const disabledClose = root.querySelector('.cash-close[disabled]');
+      const reopenBtn = `<button type="button" class="btn primary full cash-close" data-action="mc-reopen-cash">🔓 Reabrir Caja de hoy (para ingresar pagos o movimientos)</button>`;
+      if (disabledClose) {
+        disabledClose.insertAdjacentHTML('afterend', reopenBtn);
+      } else {
+        root.insertAdjacentHTML('afterbegin', `<div style="margin:0 0 12px">${reopenBtn}</div>`);
+      }
+    }
+    const actions = root.querySelector('.cash-actions');
+    if (actions) {
+      actions.insertAdjacentHTML('afterend', `<div style="margin:0 0 12px"><button type="button" class="btn secondary" style="width:100%" data-action="mc-share-cash">📤 Compartir resumen de Caja</button></div>`);
+    }
+  };
+
+  // 7d. Clientes: filtros rápidos
   const origRenderClients = renderClients;
   renderClients = function () {
     origRenderClients();
     const root = $('#clients');
     if (!root) return;
-
     const search = root.querySelector('#clientSearch');
     const q = (search?.value || '').trim().toLowerCase();
-
-    // Calcular estado por cliente
     const clientStatus = new Map();
     for (const c of data.clients) {
       const ls = data.loans.filter((l) => l.clientId === c.id);
-      const hasDebt = ls.some((l) => balance(l) > 0.005);
-      const hasLate = ls.some((l) => overdueAmount(l) > 0.005);
-      clientStatus.set(c.id, { hasDebt, hasLate });
+      clientStatus.set(c.id, { hasDebt: ls.some((l) => balance(l) > 0.005), hasLate: ls.some((l) => overdueAmount(l) > 0.005) });
     }
-
     const counts = { all: data.clients.length, active: 0, late: 0, clear: 0 };
     for (const st of clientStatus.values()) {
-      if (st.hasDebt) counts.active++;
-      else counts.clear++;
+      if (st.hasDebt) counts.active++; else counts.clear++;
       if (st.hasLate) counts.late++;
     }
-
     const filterHtml = `<div class="mc-filter-bar" role="group" aria-label="Filtrar clientes">
       <button type="button" class="chip ${clientFilter === 'all' ? 'active' : ''}" data-action="mc-client-filter:all">Todos (${counts.all})</button>
       <button type="button" class="chip ${clientFilter === 'active' ? 'active' : ''}" data-action="mc-client-filter:active">Con deuda (${counts.active})</button>
       <button type="button" class="chip ${clientFilter === 'late' ? 'active' : ''}" data-action="mc-client-filter:late">En mora (${counts.late})</button>
       <button type="button" class="chip ${clientFilter === 'clear' ? 'active' : ''}" data-action="mc-client-filter:clear">Sin deuda (${counts.clear})</button>
     </div>`;
-
-    if (search) {
-      search.insertAdjacentHTML('afterend', filterHtml);
-    }
-
+    if (search) search.insertAdjacentHTML('afterend', filterHtml);
     if (clientFilter !== 'all') {
-      const filtered = data.clients
-        .filter((c) => {
-          const matchQ = `${c.name} ${c.phone || ''} ${c.document || ''}`
-            .toLowerCase()
-            .includes(q);
-          if (!matchQ) return false;
-          const st = clientStatus.get(c.id);
-          if (clientFilter === 'active') return st.hasDebt;
-          if (clientFilter === 'late') return st.hasLate;
-          if (clientFilter === 'clear') return !st.hasDebt;
-          return true;
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
-
-      // Reemplazar solo las tarjetas renderizadas después de la barra de filtros
+      const filtered = data.clients.filter((c) => {
+        if (!`${c.name} ${c.phone || ''} ${c.document || ''}`.toLowerCase().includes(q)) return false;
+        const st = clientStatus.get(c.id);
+        return clientFilter === 'active' ? st.hasDebt : clientFilter === 'late' ? st.hasLate : !st.hasDebt;
+      }).sort((a, b) => a.name.localeCompare(b.name));
       const bar = root.querySelector('.mc-filter-bar');
       if (bar) {
         let next = bar.nextSibling;
-        while (next) {
-          const toRemove = next;
-          next = next.nextSibling;
-          toRemove.remove();
-        }
-        bar.insertAdjacentHTML(
-          'afterend',
-          filtered.length
-            ? filtered.map(cardClient).join('')
-            : empty('Sin clientes en este filtro', 'Cambia el filtro o registra un nuevo cliente.')
-        );
+        while (next) { const r = next; next = next.nextSibling; r.remove(); }
+        bar.insertAdjacentHTML('afterend', filtered.length ? filtered.map(cardClient).join('') : empty('Sin clientes en este filtro', 'Cambia el filtro o registra un nuevo cliente.'));
       }
     }
   };
 
-  // 6b. Créditos: barra de ordenamiento rápido y acceso directo al Simulador
+  // 7e. Créditos: ordenamiento y Simulador
   const origRenderLoans = renderLoans;
   renderLoans = function () {
     origRenderLoans();
     const root = $('#loans');
     if (!root) return;
-
     const search = root.querySelector('#loanSearch');
-    const sortBar = `<div class="mc-sort-row">
-      <select id="mcLoanSort" class="mc-sort-select" aria-label="Ordenar créditos">
-        <option value="recent" ${loanSort === 'recent' ? 'selected' : ''}>Orden: Más recientes</option>
-        <option value="balance" ${loanSort === 'balance' ? 'selected' : ''}>Orden: Mayor saldo pendiente</option>
-        <option value="overdue" ${loanSort === 'overdue' ? 'selected' : ''}>Orden: Mayor atraso</option>
-        <option value="alpha" ${loanSort === 'alpha' ? 'selected' : ''}>Orden: Cliente (A–Z)</option>
-      </select>
-      <button type="button" class="btn secondary" data-action="mc-open-calc">🧮 Simular</button>
-    </div>`;
-
     if (search) {
-      search.insertAdjacentHTML('afterend', sortBar);
+      search.insertAdjacentHTML('afterend', `<div class="mc-sort-row">
+        <select id="mcLoanSort" class="mc-sort-select" aria-label="Ordenar créditos">
+          <option value="recent" ${loanSort === 'recent' ? 'selected' : ''}>Orden: Más recientes</option>
+          <option value="balance" ${loanSort === 'balance' ? 'selected' : ''}>Orden: Mayor saldo pendiente</option>
+          <option value="overdue" ${loanSort === 'overdue' ? 'selected' : ''}>Orden: Mayor atraso</option>
+          <option value="alpha" ${loanSort === 'alpha' ? 'selected' : ''}>Orden: Cliente (A–Z)</option>
+        </select>
+        <button type="button" class="btn secondary" data-action="mc-open-calc">🧮 Simular</button>
+      </div>`);
     }
-
-    const selectEl = root.querySelector('#mcLoanSort');
-    if (selectEl) {
-      selectEl.addEventListener('change', (e) => {
-        loanSort = e.target.value;
-        renderLoans();
-      });
-    }
-
+    root.querySelector('#mcLoanSort')?.addEventListener('change', (e) => { loanSort = e.target.value; renderLoans(); });
     if (loanSort !== 'recent') {
       const cards = Array.from(root.querySelectorAll('article.card'));
       if (cards.length > 1) {
         const parent = cards[0].parentNode;
-        const getLoanId = (el) => {
-          const btnEl = el.querySelector('[data-action^="loan-detail:"],[data-action^="pay:"]');
-          if (!btnEl) return '';
-          const act = btnEl.getAttribute('data-action') || '';
-          return act.slice(act.indexOf(':') + 1);
+        const getId = (el) => {
+          const b = el.querySelector('[data-action^="loan-detail:"],[data-action^="pay:"]');
+          if (!b) return '';
+          const a = b.getAttribute('data-action') || '';
+          return a.slice(a.indexOf(':') + 1);
         };
-        const scored = cards.map((card) => {
-          const l = loan(getLoanId(card));
+        cards.map((card) => {
+          const l = loan(getId(card));
           const c = l ? client(l.clientId) : null;
-          return {
-            card,
-            bal: l ? balance(l) : 0,
-            late: l ? overdueAmount(l) : 0,
-            name: (c?.name || '').toLowerCase(),
-          };
-        });
-        scored.sort((a, b) => {
-          if (loanSort === 'balance') return b.bal - a.bal;
-          if (loanSort === 'overdue') return b.late - a.late || b.bal - a.bal;
-          if (loanSort === 'alpha') return a.name.localeCompare(b.name);
-          return 0;
-        });
-        scored.forEach((item) => parent.appendChild(item.card));
+          return { card, bal: l ? balance(l) : 0, late: l ? overdueAmount(l) : 0, name: (c?.name || '').toLowerCase() };
+        }).sort((a, b) => loanSort === 'balance' ? b.bal - a.bal : loanSort === 'overdue' ? (b.late - a.late || b.bal - a.bal) : a.name.localeCompare(b.name))
+          .forEach((x) => parent.appendChild(x.card));
       }
     }
   };
 
-  // 6c. Detalle de cliente: botones rápidos de WhatsApp y Llamar
+  // 7f. Detalle cliente y crédito: WhatsApp, Llamar, Último abono y Compartir
   const origDetailClient = detailClient;
   detailClient = function (cid) {
     origDetailClient(cid);
-    const c = client(cid);
-    const body = $('#modalRoot .modalbody') || $('#modalRoot .modal');
-    if (!c || !body) return;
-    const digits = cleanPhone(c.phone);
-    if (!digits) return;
-    const grid = body.querySelector('.detailgrid');
-    if (!grid) return;
-    grid.insertAdjacentHTML(
-      'afterend',
-      `<div class="mc-share-bar">
-        <button type="button" class="btn mc-btn-wa" data-action="mc-wa-client:${esc(cid)}">💬 WhatsApp</button>
-        <a class="btn mc-btn-call" href="tel:${esc(c.phone)}" style="text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center">📞 Llamar</a>
-      </div>`
-    );
+    const c = client(cid), body = $('#modalRoot .modalbody') || $('#modalRoot .modal');
+    if (!c || !body || !cleanPhone(c.phone)) return;
+    body.querySelector('.detailgrid')?.insertAdjacentHTML('afterend', `<div class="mc-share-bar">
+      <button type="button" class="btn mc-btn-wa" data-action="mc-wa-client:${esc(cid)}">💬 WhatsApp</button>
+      <a class="btn mc-btn-call" href="tel:${esc(c.phone)}" style="text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center">📞 Llamar</a>
+    </div>`);
   };
 
-  // 6d. Detalle de crédito: WhatsApp estado de cuenta, recibo último abono y compartir
   const origDetailLoan = detailLoan;
   detailLoan = function (lid) {
     origDetailLoan(lid);
-    const l = loan(lid);
-    const body = $('#modalRoot .modalbody') || $('#modalRoot .modal');
+    const l = loan(lid), body = $('#modalRoot .modalbody') || $('#modalRoot .modal');
     if (!l || !body) return;
-    const hasPayments = data.payments.some((p) => p.loanId === lid);
-    const grid = body.querySelector('.detailgrid');
-    if (!grid) return;
-    grid.insertAdjacentHTML(
-      'afterend',
-      `<div class="mc-share-bar ${hasPayments ? 'three-col' : ''}">
-        <button type="button" class="btn mc-btn-wa" data-action="mc-wa-loan:${esc(lid)}">💬 Estado WhatsApp</button>
-        ${
-          hasPayments
-            ? `<button type="button" class="btn secondary" data-action="mc-wa-receipt:${esc(lid)}">🧾 Último abono</button>`
-            : ''
-        }
-        <button type="button" class="btn secondary" data-action="mc-share-loan:${esc(lid)}">↥ Compartir</button>
-      </div>`
-    );
+    const hasPay = data.payments.some((p) => p.loanId === lid);
+    body.querySelector('.detailgrid')?.insertAdjacentHTML('afterend', `<div class="mc-share-bar ${hasPay ? 'three-col' : ''}">
+      <button type="button" class="btn mc-btn-wa" data-action="mc-wa-loan:${esc(lid)}">💬 Estado WhatsApp</button>
+      ${hasPay ? `<button type="button" class="btn secondary" data-action="mc-wa-receipt:${esc(lid)}">🧾 Último abono</button>` : ''}
+      <button type="button" class="btn secondary" data-action="mc-share-loan:${esc(lid)}">↥ Compartir</button>
+    </div>`);
   };
 
-  // 6e. Menú rápido (+): añadir Simulador y Exportar CSV
+  if (typeof addPayment === 'function') {
+    const origAddPayment = addPayment;
+    addPayment = function (...args) {
+      const res = origAddPayment.apply(this, args);
+      attachQuickAmountChips();
+      return res;
+    };
+  }
+
+  // 7g. Menú rápido (+)
   const origOpenQuickMenu = openQuickMenu;
   openQuickMenu = function () {
     origOpenQuickMenu();
     const list = $('#modalRoot .menu-list');
     if (!list) return;
-    list.insertAdjacentHTML(
-      'beforeend',
-      `${btn('🧮 Simular crédito', 'mc-open-calc', 'menu-choice')}
-       ${btn('📊 Exportar créditos (CSV)', 'mc-csv:loans', 'menu-choice')}`
-    );
+    list.insertAdjacentHTML('beforeend', `${btn('🔍 Buscar cliente o crédito', 'mc-global-search', 'menu-choice')}${btn('🧮 Simular crédito', 'mc-open-calc', 'menu-choice')}${btn('☁ Guardar copia rápida', 'drive-quick-save', 'menu-choice')}${btn('📊 Exportar créditos (CSV)', 'mc-csv:loans', 'menu-choice')}${btn('🎓 Guía rápida de uso', 'mc-open-guide', 'menu-choice')}`);
   };
 
-  // 6f. Gráficos: KPIs de salud de cartera + exportación rápida
+  // 7h. Gráficos: KPIs de salud
   const origRenderCharts = renderCharts;
   renderCharts = function () {
     origRenderCharts();
     const root = $('#charts');
     if (!root) return;
-
     const allLoans = typeof normalLoans === 'function' ? normalLoans() : data.loans;
     const activeLoans = allLoans.filter((l) => balance(l) > 0.005);
     const totalIssued = allLoans.reduce((s, l) => s + total(l), 0);
     const totalCollected = allLoans.reduce((s, l) => s + paid(l.id), 0);
     const totalBalance = activeLoans.reduce((s, l) => s + balance(l), 0);
     const totalOverdue = activeLoans.reduce((s, l) => s + overdueAmount(l), 0);
-    const projectedInterest = activeLoans.reduce(
-      (s, l) => s + Math.max(0, total(l) - Number(l.principal || 0)),
-      0
-    );
+    const projectedInterest = activeLoans.reduce((s, l) => s + Math.max(0, total(l) - Number(l.principal || 0)), 0);
     const recoveryPct = totalIssued > 0 ? Math.round((totalCollected / totalIssued) * 100) : 0;
     const overduePct = totalBalance > 0 ? Math.round((totalOverdue / totalBalance) * 100) : 0;
     const avgTicket = allLoans.length ? round(allLoans.reduce((s, l) => s + Number(l.principal || 0), 0) / allLoans.length) : 0;
-
-    const overdueClass = overduePct >= 25 ? 'bad' : overduePct >= 10 ? 'warn' : 'good';
-    const recoveryClass = recoveryPct >= 60 ? 'good' : recoveryPct >= 30 ? 'warn' : '';
-
     const kpiHtml = `<section class="mc-health-grid" aria-label="Salud de la cartera">
-      <div class="mc-kpi-card"><small>Tasa de recuperación</small><div class="mc-kpi-val ${recoveryClass}">${recoveryPct}%</div></div>
-      <div class="mc-kpi-card"><small>Índice de mora</small><div class="mc-kpi-val ${overdueClass}">${overduePct}%</div></div>
+      <div class="mc-kpi-card"><small>Tasa de recuperación</small><div class="mc-kpi-val ${recoveryPct >= 60 ? 'good' : recoveryPct >= 30 ? 'warn' : ''}">${recoveryPct}%</div></div>
+      <div class="mc-kpi-card"><small>Índice de mora</small><div class="mc-kpi-val ${overduePct >= 25 ? 'bad' : overduePct >= 10 ? 'warn' : 'good'}">${overduePct}%</div></div>
       <div class="mc-kpi-card"><small>Ticket promedio</small><div class="mc-kpi-val">${money(avgTicket)}</div></div>
       <div class="mc-kpi-card"><small>Interés proyectado activo</small><div class="mc-kpi-val good">${money(projectedInterest)}</div></div>
     </section>`;
-
     const summaryBar = root.querySelector('.compact-summary');
-    if (summaryBar) {
-      summaryBar.insertAdjacentHTML('afterend', kpiHtml);
-    } else {
-      root.insertAdjacentHTML('afterbegin', kpiHtml);
-    }
+    if (summaryBar) summaryBar.insertAdjacentHTML('afterend', kpiHtml);
+    else root.insertAdjacentHTML('afterbegin', kpiHtml);
   };
 
-  // 6g. Ajustes: Selector de tema, Exportación CSV y Monitor de almacenamiento
+  // 7i. Ajustes: Tema, CSV y Salud de almacenamiento
   const origRenderSettings = renderSettings;
   renderSettings = function () {
     origRenderSettings();
     const root = $('#settings');
     if (!root) return;
-
     const pref = getThemePref();
     const diag = storageDiagnostics();
-
     const cardsHtml = `
       <div class="card">
         <div class="cardtitle">🎨 Apariencia en iPhone</div>
-        <p class="sub">Elige el tema visual de la app. Tus datos y respaldos no se ven afectados.</p>
+        <p class="sub">Elige el tema visual. Tus datos no se ven afectados.</p>
         <div class="mc-theme-group" role="group" aria-label="Seleccionar tema">
           <button type="button" class="mc-theme-btn ${pref === 'dark' ? 'active' : ''}" data-action="mc-theme:dark">🌙 Oscuro</button>
           <button type="button" class="mc-theme-btn ${pref === 'light' ? 'active' : ''}" data-action="mc-theme:light">☀️ Claro</button>
           <button type="button" class="mc-theme-btn ${pref === 'auto' ? 'active' : ''}" data-action="mc-theme:auto">⚙️ Auto</button>
         </div>
       </div>
-
       <div class="card">
         <div class="cardtitle">📊 Exportar reportes (Excel / Numbers)</div>
-        <p class="sub">Descarga tablas en formato CSV listas para abrir en Excel, Google Sheets o Numbers.</p>
+        <p class="sub">Descarga tablas CSV listas para Excel, Sheets o Numbers.</p>
         <div class="mc-export-grid">
           <button type="button" class="btn secondary" data-action="mc-csv:loans">▤ Créditos CSV</button>
           <button type="button" class="btn secondary" data-action="mc-csv:payments">⇄ Abonos CSV</button>
           <button type="button" class="btn secondary" data-action="mc-csv:cash">▣ Caja CSV</button>
-          <button type="button" class="btn secondary" data-action="mc-open-calc">🧮 Simulador</button>
+          <button type="button" class="btn secondary" data-action="mc-open-calc">🧮 Simulador</button><button type="button" class="btn secondary" data-action="mc-open-guide" style="grid-column:1/-1">🎓 Ver guía rápida interactiva</button>
         </div>
       </div>
-
       <div class="card">
         <div class="cardtitle">💾 Salud de almacenamiento · v${VERSION_LABEL}</div>
-        <p class="sub">Safari reserva aproximadamente 5 MB para datos locales. Si superas el 70%, exporta un respaldo y reduce comprobantes grandes.</p>
+        <p class="sub">Safari reserva ~5 MB para datos locales. Si superas el 70%, guarda un respaldo y reduce comprobantes grandes.</p>
         <div class="mc-storage-bar" role="progressbar" aria-valuenow="${diag.pct}" aria-valuemin="0" aria-valuemax="100">
           <div class="mc-storage-fill ${diag.level}" style="width:${Math.max(2, diag.pct)}%"></div>
         </div>
@@ -721,82 +895,73 @@
           <span>Uso actual: <b>${diag.kb} KB</b> (${diag.keysCount} claves)</span>
           <span>${diag.pct}% de ~5 MB</span>
         </div>
-      </div>
-    `;
-
-    const firstCard = root.querySelector('.card');
-    if (firstCard) {
-      firstCard.insertAdjacentHTML('beforebegin', cardsHtml);
-    } else {
-      root.insertAdjacentHTML('beforeend', cardsHtml);
-    }
+      </div>`;
+    const driveCard = root.querySelector('.drive-settings-card');
+    if (driveCard) driveCard.insertAdjacentHTML('afterend', cardsHtml);
+    else root.insertAdjacentHTML('beforeend', cardsHtml);
   };
 
-  // 6h. Delegación de acciones nuevas en handleAction
+  // 7j. Delegación de acciones
   const origHandleAction = handleAction;
   handleAction = function (action) {
     if (typeof action !== 'string') return origHandleAction(action);
-
-    if (action === 'mc-open-calc') {
-      closeModal();
-      openLoanCalculator();
-      return;
-    }
-    if (action.startsWith('mc-theme:')) {
-      setTheme(action.slice('mc-theme:'.length));
-      return;
-    }
-    if (action.startsWith('mc-client-filter:')) {
-      clientFilter = action.slice('mc-client-filter:'.length);
-      renderClients();
-      return;
-    }
-    if (action.startsWith('mc-csv:')) {
-      exportCsv(action.slice('mc-csv:'.length));
-      return;
-    }
+    if (action === 'mc-global-search') { closeModal(); openGlobalSearch(); return; }
+    if (action === 'mc-toggle-privacy') { togglePrivacy(); return; }
+    if (action === 'mc-reopen-cash') { closeModal(); reopenCashToday(); return; }
+    if (action === 'mc-share-cash') { shareOrCopyText('Resumen de Caja', buildCashShareText()); return; }
+    if (action === 'mc-open-calc') { closeModal(); openLoanCalculator(); return; }
+    if (action === 'mc-open-guide') { closeModal(); openDidacticGuide(); return; }
+    if (action.startsWith('mc-go-tab:')) { closeModal(); if (typeof showTab === 'function') showTab(action.slice(10)); return; }
+    if (action.startsWith('mc-theme:')) { setTheme(action.slice(9)); return; }
+    if (action.startsWith('mc-client-filter:')) { clientFilter = action.slice(17); renderClients(); return; }
+    if (action.startsWith('mc-csv:')) { exportCsv(action.slice(7)); return; }
     if (action.startsWith('mc-wa-client:')) {
-      const c = client(action.slice('mc-wa-client:'.length));
-      if (!c) return;
-      openWhatsApp(c.phone, `Hola ${c.name}, te escribo respecto a tu cuenta en Mi Cartera.`);
+      const c = client(action.slice(13));
+      if (c) openWhatsApp(c.phone, `Hola ${c.name}, te escribo respecto a tu cuenta en Mi Cartera.`);
       return;
     }
     if (action.startsWith('mc-wa-loan:')) {
-      const l = loan(action.slice('mc-wa-loan:'.length));
-      if (!l) return;
-      const c = client(l.clientId);
-      openWhatsApp(c?.phone, buildLoanSummaryText(l));
+      const l = loan(action.slice(11));
+      if (l) openWhatsApp(client(l.clientId)?.phone, buildLoanSummaryText(l));
       return;
     }
     if (action.startsWith('mc-wa-receipt:')) {
-      const l = loan(action.slice('mc-wa-receipt:'.length));
-      if (!l) return;
-      const c = client(l.clientId);
-      openWhatsApp(c?.phone, buildLastPaymentReceiptText(l));
+      const l = loan(action.slice(14));
+      if (l) openWhatsApp(client(l.clientId)?.phone, buildLastPaymentReceiptText(l));
+      return;
+    }
+    if (action.startsWith('mc-wa-remind:')) {
+      const l = loan(action.slice(13));
+      if (l) openWhatsApp(client(l.clientId)?.phone, buildCollectionReminderText(l));
       return;
     }
     if (action.startsWith('mc-share-loan:')) {
-      const l = loan(action.slice('mc-share-loan:'.length));
-      if (!l) return;
-      shareOrCopyText(`Estado de cuenta · ${l.title || 'Crédito'}`, buildLoanSummaryText(l));
+      const l = loan(action.slice(14));
+      if (l) shareOrCopyText(`Estado de cuenta · ${l.title || 'Crédito'}`, buildLoanSummaryText(l));
       return;
     }
     return origHandleAction(action);
   };
 
-  // Re-render inicial para aplicar las nuevas capas en la vista activa
-  if (typeof render === 'function') {
-    render();
-  }
+  if (typeof render === 'function') render();
 
   window.MiCarteraEnhancements = {
     version: VERSION_LABEL,
     getThemePref,
     setTheme,
+    isPrivacyOn,
+    togglePrivacy,
+    openGlobalSearch,
     openLoanCalculator,
     exportCsv,
     storageDiagnostics,
     buildLoanSummaryText,
     buildLastPaymentReceiptText,
+    buildCollectionReminderText,
+    buildCashShareText,
+    reopenCashToday,
+    openDidacticGuide,
+    dailyCollectionStats,
+    updateCollectionsBadge,
   };
 })();

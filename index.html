@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Mi Cartera">
   <meta name="description" content="Gestión local de clientes, créditos, cobros y caja.">
   <script>
-    // Ocultar pantalla antes de cargar si existe PIN y aplicar tema guardado sin parpadeo.
+    // Ocultar pantalla si existe PIN y aplicar tema + modo privacidad antes del primer pintado.
     try {
       if (localStorage.getItem('micartera.security.pin.v1')) {
         document.documentElement.classList.add('mc-prelocked');
@@ -19,6 +19,9 @@
         ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
         : (pref === 'light' ? 'light' : 'dark');
       document.documentElement.dataset.theme = resolved;
+      if (localStorage.getItem('micartera.ui.privacy.v1') === '1') {
+        document.documentElement.dataset.privacy = '1';
+      }
     } catch (_) {}
   </script>
   <style>
@@ -27,11 +30,11 @@
   </style>
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <title>Mi Cartera · iPhone 3.6.1</title>
-  <link rel="stylesheet" href="./styles.css?v=361">
-  <link rel="stylesheet" href="./experience.css?v=361">
-  <link rel="stylesheet" href="./dark.css?v=361">
-  <link rel="stylesheet" href="./polish.css?v=361">
+  <title>Mi Cartera · iPhone 3.8.0</title>
+  <link rel="stylesheet" href="./styles.css?v=380">
+  <link rel="stylesheet" href="./experience.css?v=380">
+  <link rel="stylesheet" href="./dark.css?v=380">
+  <link rel="stylesheet" href="./polish.css?v=380">
 </head>
 <body>
   <div id="securityGate" class="security-gate" hidden></div>
@@ -48,8 +51,10 @@
     <div class="topactions">
       <button class="iconbtn" id="contextBack" data-action="go-dashboard" hidden aria-label="Volver a Inicio">‹</button>
       <span id="currentContext" class="context-name"></span>
+      <button type="button" class="iconbtn" id="mcSearchBtn" data-action="mc-global-search" aria-label="Buscar en tu cartera" title="Buscar">🔍</button>
+      <button type="button" class="iconbtn" id="mcPrivacyBtn" data-action="mc-toggle-privacy" aria-label="Ocultar o mostrar montos" title="Ocultar montos">👁</button>
       <button class="iconbtn" id="appMenu" data-action="app-menu" aria-label="Menú de Mi Cartera" hidden>⋮</button>
-      <button class="iconbtn" id="backupQuick" aria-label="Exportar copia de seguridad">↥</button>
+      <button class="iconbtn" id="backupQuick" aria-label="Guardar copia de seguridad" title="Guardar respaldo">↥</button>
     </div>
   </header>
 
@@ -87,20 +92,20 @@
   <div id="toast" class="toast" role="status"></div>
 
   <!-- Orden estricto de carga (ver ARQUITECTURA.md) -->
-  <script defer src="./app.js?v=361"></script>
-  <script defer src="./parity.js?v=361"></script>
-  <script defer src="./documents.js?v=361"></script>
-  <script defer src="./improvements.js?v=361"></script>
-  <script defer src="./integrity.js?v=361"></script>
-  <script defer src="./quality.js?v=361"></script>
-  <script defer src="./maps.js?v=361"></script>
-  <script defer src="./routes.js?v=361"></script>
-  <script defer src="./google-client.js?v=361"></script>
-  <script defer src="./drive.js?v=361"></script>
-  <script defer src="./security.js?v=361"></script>
-  <script defer src="./workflow.js?v=361"></script>
-  <script defer src="./experience.js?v=361"></script>
-  <script defer src="./clarity.js?v=361"></script>
-  <script defer src="./enhancements.js?v=361"></script>
+  <script defer src="./app.js?v=380"></script>
+  <script defer src="./parity.js?v=380"></script>
+  <script defer src="./documents.js?v=380"></script>
+  <script defer src="./improvements.js?v=380"></script>
+  <script defer src="./integrity.js?v=380"></script>
+  <script defer src="./quality.js?v=380"></script>
+  <script defer src="./maps.js?v=380"></script>
+  <script defer src="./routes.js?v=380"></script>
+  <script defer src="./google-client.js?v=380"></script>
+  <script defer src="./drive.js?v=380"></script>
+  <script defer src="./security.js?v=380"></script>
+  <script defer src="./workflow.js?v=380"></script>
+  <script defer src="./experience.js?v=380"></script>
+  <script defer src="./clarity.js?v=380"></script>
+  <script defer src="./enhancements.js?v=380"></script>
 </body>
 </html>

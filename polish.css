@@ -503,3 +503,268 @@ html[data-theme="light"] .toast {
   background: #13221c !important;
   color: #ffffff !important;
 }
+
+/* ==========================================================================
+   11. Modo Privacidad (ocultar montos en la calle) y Buscador Global (v3.7.0)
+   ========================================================================== */
+html[data-privacy="1"] .cash-balance,
+html[data-privacy="1"] .metric b,
+html[data-privacy="1"] .amount,
+html[data-privacy="1"] .cash-line b,
+html[data-privacy="1"] .mc-kpi-val,
+html[data-privacy="1"] .mc-sensitive {
+  filter: blur(7px);
+  user-select: none;
+  transition: filter 0.18s ease;
+}
+
+html[data-privacy="1"] .cash-balance:active,
+html[data-privacy="1"] .metric b:active,
+html[data-privacy="1"] .amount:active {
+  filter: blur(0);
+}
+
+.mc-global-results {
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+
+.mc-search-group {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 12px 0 6px;
+}
+
+.mc-search-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mc-search-row > div:first-child {
+  min-width: 0;
+}
+
+.mc-search-btns {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mc-backup-nudge {
+  border-color: var(--amber) !important;
+  margin-top: 12px;
+}
+
+@media (max-width: 410px) {
+  .topbar {
+    gap: 6px !important;
+  }
+  .brand small {
+    display: none;
+  }
+  .topactions {
+    gap: 4px !important;
+  }
+  .topactions .iconbtn {
+    min-width: 34px;
+    padding: 0 6px;
+    font-size: 15px;
+  }
+}
+
+/* ==========================================================================
+   12. Atajos visuales, Progreso del Día, Badges y Guía Didáctica (v3.8.0)
+   ========================================================================== */
+.mc-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.mc-shortcut-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card, var(--white));
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  min-height: 74px;
+  transition: transform 0.14s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.mc-shortcut-tile:active {
+  transform: scale(0.95);
+}
+
+.mc-shortcut-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--green);
+}
+
+.mc-shortcut-tile.accent {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: linear-gradient(160deg, rgba(25, 59, 53, 0.9), rgba(23, 35, 55, 0.95));
+}
+
+.mc-day-progress {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--card, var(--white));
+}
+
+.mc-day-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mc-day-progress-bar {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #223149;
+  overflow: hidden;
+}
+
+.mc-day-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.35s ease;
+}
+
+.mc-onboard-card {
+  border: 1px solid rgba(52, 211, 153, 0.55) !important;
+  margin: 12px 0;
+}
+
+.mc-onboard-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.mc-onboard-step:first-of-type {
+  border-top: 0;
+}
+
+.mc-onboard-step > div {
+  min-width: 0;
+}
+
+.tabbar .tab {
+  position: relative;
+}
+
+.mc-tab-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 20px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #fb7185;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.mc-tab-badge.ok {
+  background: #10b981;
+}
+
+.mc-quick-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+
+.mc-amt-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--green);
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mc-amt-chip:active {
+  transform: scale(0.96);
+}
+
+html[data-theme="light"] .mc-shortcut-tile {
+  background: #ffffff !important;
+  color: #13221c !important;
+  border-color: #d6e0da !important;
+}
+
+html[data-theme="light"] .mc-shortcut-tile.accent {
+  background: linear-gradient(160deg, #dff3ea, #f1faf6) !important;
+  border-color: #8ccdb4 !important;
+}
+
+html[data-theme="light"] .mc-shortcut-ico {
+  background: #dff3ea !important;
+  color: #0f7657 !important;
+}
+
+html[data-theme="light"] .mc-day-progress {
+  background: #ffffff !important;
+  border-color: #d6e0da !important;
+}
+
+html[data-theme="light"] .mc-day-progress-bar {
+  background: #e5ede8 !important;
+}
+
+html[data-theme="light"] .mc-amt-chip {
+  background: #dff3ea !important;
+  color: #0f7657 !important;
+  border-color: #8ccdb4 !important;
+}
+
+@media (max-width: 360px) {
+  .mc-shortcuts-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
