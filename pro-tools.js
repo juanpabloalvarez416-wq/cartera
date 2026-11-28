@@ -504,10 +504,19 @@
   // Mostrar insignia roja ⚠ NO PRESTAR en tarjetas de clientes
   const origCardClientPro = cardClient;
   cardClient = function (c) {
-    const html = origCardClientPro(c);
-    if (!c?.riskFlag) return html;
-    const badge = `<div style="margin-top:6px"><span class="pill red">⚠ ALTO RIESGO · NO PRESTAR</span>${c.riskNote ? `<small class="sub" style="display:block;margin-top:3px">${esc(c.riskNote)}</small>` : ''}</div>`;
-    return html.replace('</article>', badge + '</article>');
+    let html = origCardClientPro(c);
+    if (c) {
+      const activeLoans = data.loans.filter((l) => l.clientId === c.id && balance(l) > 0.005);
+      if (activeLoans.length) {
+        const badges = activeLoans.slice(0, 2).map((l) => parcelaBadgeHtml(l)).join('');
+        html = html.replace('</article>', `<div style="margin-top:8px">${badges}</div></article>`);
+      }
+      if (c.riskFlag) {
+        const riskBadge = `<div style="margin-top:6px"><span class="pill red">⚠ ALTO RIESGO · NO PRESTAR</span>${c.riskNote ? `<small class="sub" style="display:block;margin-top:3px">${esc(c.riskNote)}</small>` : ''}</div>`;
+        html = html.replace('</article>', riskBadge + '</article>');
+      }
+    }
+    return html;
   };
 
   // Botón para marcar/quitar Lista Negra en detailClient
@@ -875,6 +884,45 @@
     else body.querySelector('.detailgrid')?.insertAdjacentHTML('afterend', proBar);
   };
 
+  function installmentProgress(l) {
+    if (!l) return { paidCount: 0, totalCount: 0, remaining: 0, partial: false, pct: 0 };
+    const dates = typeof dueDates === 'function' ? dueDates(l) : [];
+    const totalCount = Math.max(1, Number(l.count) || dates.length || 1);
+    const amounts = Array.isArray(l.scheduleAmounts) && l.scheduleAmounts.length === totalCount
+      ? l.scheduleAmounts
+      : (typeof makeAmounts === 'function' ? makeAmounts(l) : Array(totalCount).fill(total(l) / totalCount));
+    let remPaid = Math.round(paid(l.id) * 100);
+    let paidCount = 0;
+    let partial = false;
+    for (let i = 0; i < amounts.length; i++) {
+      const req = Math.max(1, Math.round(Number(amounts[i] || 0) * 100));
+      if (remPaid + 1 >= req) {
+        paidCount++;
+        remPaid = Math.max(0, remPaid - req);
+      } else {
+        if (remPaid > 1) partial = true;
+        break;
+      }
+    }
+    const remaining = Math.max(0, totalCount - paidCount);
+    const pct = Math.min(100, Math.round((paidCount / totalCount) * 100));
+    return { paidCount, totalCount, remaining, partial, pct };
+  }
+
+  function parcelaBadgeHtml(l) {
+    const p = installmentProgress(l);
+    const lang = window.MiCarteraEnhancements?.getUiLang?.() || 'es';
+    const word = lang === 'pt' ? 'parcelas' : lang === 'en' ? 'installments' : 'cuotas';
+    const leftWord = lang === 'pt' ? (p.remaining === 0 ? 'Quitado' : `faltam ${p.remaining}`)
+      : lang === 'en' ? (p.remaining === 0 ? 'Paid off' : `${p.remaining} left`)
+      : (p.remaining === 0 ? 'Pagado' : `faltan ${p.remaining}`);
+    const doneClass = p.remaining === 0 ? 'done' : '';
+    return `<div class="mc-parcela-pill ${doneClass}">
+      <span class="mc-parcela-count">📊 <b>${p.paidCount} / ${p.totalCount}</b> ${word}</span>
+      <span class="mc-parcela-left">${leftWord}</span>
+    </div>`;
+  }
+
   function highlightOverdueCards(root) {
     if (!root) return;
     const now = typeof today === 'function' ? today() : '';
@@ -884,7 +932,14 @@
       const act = btnEl.getAttribute('data-action') || '';
       const lid = act.slice(act.indexOf(':') + 1);
       const l = loan(lid);
-      if (!l || balance(l) <= 0.005) return;
+      if (!l) return;
+
+      // Resaltar siempre el número de parcelas / cuotas que lleva este crédito
+      if (!card.querySelector('.mc-parcela-pill')) {
+        card.insertAdjacentHTML('afterbegin', parcelaBadgeHtml(l));
+      }
+
+      if (balance(l) <= 0.005) return;
       const late = overdueAmount(l);
       if (late <= 0.005) return;
       const dates = typeof dueDates === 'function' ? dueDates(l) : [];
@@ -948,12 +1003,729 @@
     }
   };
 
+
+  /* ------------------------------------------------------------------------
+     5. Reporte Ejecutivo Mensual Imprimible en PDF (100% offline, ES/PT/EN)
+     Funciona directo en iPhone PWA usando @media print nativo sin popups.
+     ------------------------------------------------------------------------ */
+  function buildExecutiveReportHtml({ period = 'month', monthStr = '', includeLoans = true, includeCash = true } = {}) {
+    const lang = window.MiCarteraEnhancements?.getUiLang?.() || 'es';
+    const routeName = window.miCarteraRoutes?.getRegistry?.()?.routes?.find(
+      (r) => r.id === window.miCarteraRoutes.getActiveId()
+    )?.name || 'Ruta principal';
+    const nowDay = typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10);
+    const activeMonth = /^\d{4}-\d{2}$/.test(monthStr) ? monthStr : nowDay.slice(0, 7);
+    const isAll = period === 'all';
+
+    const L = lang === 'pt' ? {
+      title: 'Relatório Executivo da Carteira',
+      route: 'Rota',
+      periodLabel: isAll ? 'Todo o histórico' : `Período: ${activeMonth}`,
+      generated: 'Gerado em',
+      kpiCash: 'Saldo em Caixa',
+      kpiActive: 'Carteira Ativa',
+      kpiCollected: isAll ? 'Total Recebido' : 'Recebido no Mês',
+      kpiOverdue: 'Valor em Atraso',
+      kpiRecovery: 'Taxa de Recuperação',
+      kpiInterest: 'Juros Projetados',
+      secHealth: 'Resumo de Saúde da Carteira',
+      colStatus: 'Categoria', colCount: 'Créditos', colAmount: 'Saldo',
+      onTime: 'Em dia', overdue: 'Em atraso', clavos: 'Clavos', paidOff: 'Quitados',
+      secLoans: 'Detalhe de Créditos Ativos',
+      colClient: 'Cliente', colLoan: 'Crédito', colParc: 'Parcelas', colTotal: 'Total', colPaid: 'Pago', colBal: 'Saldo', colLate: 'Atraso',
+      secCash: 'Resumo de Movimentos de Caixa',
+      colDate: 'Data', colKind: 'Tipo', colConcept: 'Conceito', colAmt: 'Valor',
+      noData: 'Sem registros neste período.',
+      footer: 'Relatório gerado localmente por Mi Cartera iPhone 4.3.0',
+    } : lang === 'en' ? {
+      title: 'Executive Portfolio Report',
+      route: 'Route',
+      periodLabel: isAll ? 'All-time history' : `Period: ${activeMonth}`,
+      generated: 'Generated on',
+      kpiCash: 'Cash on Hand',
+      kpiActive: 'Active Portfolio',
+      kpiCollected: isAll ? 'Total Collected' : 'Collected This Month',
+      kpiOverdue: 'Overdue Amount',
+      kpiRecovery: 'Recovery Rate',
+      kpiInterest: 'Projected Interest',
+      secHealth: 'Portfolio Health Breakdown',
+      colStatus: 'Category', colCount: 'Loans', colAmount: 'Balance',
+      onTime: 'On time', overdue: 'Overdue', clavos: 'Clavos', paidOff: 'Paid off',
+      secLoans: 'Active Loans Detail',
+      colClient: 'Client', colLoan: 'Loan', colParc: 'Installments', colTotal: 'Total', colPaid: 'Paid', colBal: 'Balance', colLate: 'Overdue',
+      secCash: 'Cash Movements Summary',
+      colDate: 'Date', colKind: 'Type', colConcept: 'Concept', colAmt: 'Amount',
+      noData: 'No records in this period.',
+      footer: 'Report generated locally by Mi Cartera iPhone 4.3.0',
+    } : {
+      title: 'Reporte Ejecutivo de Cartera',
+      route: 'Ruta',
+      periodLabel: isAll ? 'Todo el historial' : `Periodo: ${activeMonth}`,
+      generated: 'Generado el',
+      kpiCash: 'Saldo en Caja',
+      kpiActive: 'Cartera Activa',
+      kpiCollected: isAll ? 'Total Cobrado' : 'Cobrado en el Mes',
+      kpiOverdue: 'Mora Acumulada',
+      kpiRecovery: 'Tasa de Recuperación',
+      kpiInterest: 'Interés Proyectado',
+      secHealth: 'Salud de la Cartera',
+      colStatus: 'Categoría', colCount: 'Créditos', colAmount: 'Saldo',
+      onTime: 'Al día', overdue: 'En mora', clavos: 'Clavos', paidOff: 'Pagados',
+      secLoans: 'Detalle de Créditos Activos',
+      colClient: 'Cliente', colLoan: 'Crédito', colParc: 'Cuotas', colTotal: 'Total', colPaid: 'Pagado', colBal: 'Saldo', colLate: 'Atraso',
+      secCash: 'Resumen de Movimientos de Caja',
+      colDate: 'Fecha', colKind: 'Tipo', colConcept: 'Concepto', colAmt: 'Monto',
+      noData: 'Sin registros en este periodo.',
+      footer: 'Reporte generado localmente por Mi Cartera iPhone 4.3.0',
+    };
+
+    const allLoans = data.loans || [];
+    const activeLoans = allLoans.filter((l) => balance(l) > 0.005);
+    const periodPayments = (data.payments || []).filter((p) => isAll || String(p.date || '').startsWith(activeMonth));
+    const collectedPeriod = round(periodPayments.reduce((s, p) => s + Number(p.amount || 0), 0));
+    const totalIssued = allLoans.reduce((s, l) => s + total(l), 0);
+    const totalCollectedAll = allLoans.reduce((s, l) => s + paid(l.id), 0);
+    const recoveryPct = totalIssued > 0 ? Math.round((totalCollectedAll / totalIssued) * 100) : 0;
+
+    let onTimeAmt = 0, onTimeCnt = 0, lateAmt = 0, lateCnt = 0, clavoAmt = 0, clavoCnt = 0, paidCnt = 0;
+    for (const l of allLoans) {
+      const b = balance(l);
+      if (b <= 0.005) { paidCnt++; continue; }
+      if (typeof isClavo === 'function' && isClavo(l)) { clavoAmt += b; clavoCnt++; }
+      else if (overdueAmount(l) > 0.005) { lateAmt += b; lateCnt++; }
+      else { onTimeAmt += b; onTimeCnt++; }
+    }
+    const activeTotalBal = round(onTimeAmt + lateAmt + clavoAmt);
+    const totalOverdueExact = round(activeLoans.reduce((s, l) => s + overdueAmount(l), 0));
+    const projectedInterest = round(activeLoans.reduce((s, l) => s + Math.max(0, total(l) - Number(l.principal || 0)), 0));
+    const cashBal = typeof cashSummary === 'function' ? (cashSummary().balance ?? data.cashBase ?? 0) : (data.cashBase ?? 0);
+
+    const loanRows = activeLoans
+      .slice()
+      .sort((a, b) => overdueAmount(b) - overdueAmount(a) || balance(b) - balance(a))
+      .map((l) => {
+        const c = client(l.clientId);
+        const p = installmentProgress(l);
+        const late = overdueAmount(l);
+        return `<tr>
+          <td><b>${esc(c?.name || 'Cliente')}</b></td>
+          <td>${esc(l.title || 'Crédito')}</td>
+          <td class="num">${p.paidCount} / ${p.totalCount}</td>
+          <td class="num">${money(total(l))}</td>
+          <td class="num">${money(paid(l.id))}</td>
+          <td class="num"><b>${money(balance(l))}</b></td>
+          <td class="num ${late > 0.005 ? 'bad' : ''}">${late > 0.005 ? money(late) : '—'}</td>
+        </tr>`;
+      }).join('');
+
+    const periodMovs = (data.movements || [])
+      .filter((m) => isAll || String(m.date || '').startsWith(activeMonth))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+      .slice(0, 60);
+
+    const movRows = periodMovs.map((m) => `<tr>
+      <td>${esc(fmtDate(m.date || ''))}</td>
+      <td>${esc(m.kind || m.type || '')}</td>
+      <td>${esc(m.concept || m.title || m.notes || '—')}</td>
+      <td class="num"><b>${money(m.amount || 0)}</b></td>
+    </tr>`).join('');
+
+    return `<div class="mc-pdf-doc">
+      <header class="mc-pdf-header">
+        <div>
+          <div class="mc-pdf-brand">MI CARTERA · ${esc(L.route.toUpperCase())}: ${esc(routeName)}</div>
+          <h1>${esc(L.title)}</h1>
+          <div class="mc-pdf-meta">${esc(L.periodLabel)} · ${esc(L.generated)} ${esc(fmtDate(nowDay))}</div>
+        </div>
+      </header>
+
+      <section class="mc-pdf-kpis">
+        <div class="mc-pdf-kpi accent"><small>${esc(L.kpiCash)}</small><b>${money(cashBal)}</b></div>
+        <div class="mc-pdf-kpi"><small>${esc(L.kpiActive)}</small><b>${money(activeTotalBal)}</b></div>
+        <div class="mc-pdf-kpi good"><small>${esc(L.kpiCollected)}</small><b>${money(collectedPeriod)}</b></div>
+        <div class="mc-pdf-kpi ${totalOverdueExact > 0.005 ? 'bad' : ''}"><small>${esc(L.kpiOverdue)}</small><b>${money(totalOverdueExact)}</b></div>
+        <div class="mc-pdf-kpi"><small>${esc(L.kpiRecovery)}</small><b>${recoveryPct}%</b></div>
+        <div class="mc-pdf-kpi"><small>${esc(L.kpiInterest)}</small><b>${money(projectedInterest)}</b></div>
+      </section>
+
+      <section class="mc-pdf-sec">
+        <h2>${esc(L.secHealth)}</h2>
+        <table class="mc-pdf-table">
+          <thead><tr><th>${esc(L.colStatus)}</th><th class="num">${esc(L.colCount)}</th><th class="num">${esc(L.colAmount)}</th></tr></thead>
+          <tbody>
+            <tr><td>${esc(L.onTime)}</td><td class="num">${onTimeCnt}</td><td class="num">${money(onTimeAmt)}</td></tr>
+            <tr><td class="bad">${esc(L.overdue)}</td><td class="num">${lateCnt}</td><td class="num bad">${money(lateAmt)}</td></tr>
+            <tr><td>${esc(L.clavos)}</td><td class="num">${clavoCnt}</td><td class="num">${money(clavoAmt)}</td></tr>
+            <tr><td>${esc(L.paidOff)}</td><td class="num">${paidCnt}</td><td class="num">${money(0)}</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      ${includeLoans ? `<section class="mc-pdf-sec">
+        <h2>${esc(L.secLoans)} (${activeLoans.length})</h2>
+        ${loanRows ? `<table class="mc-pdf-table">
+          <thead><tr><th>${esc(L.colClient)}</th><th>${esc(L.colLoan)}</th><th class="num">${esc(L.colParc)}</th><th class="num">${esc(L.colTotal)}</th><th class="num">${esc(L.colPaid)}</th><th class="num">${esc(L.colBal)}</th><th class="num">${esc(L.colLate)}</th></tr></thead>
+          <tbody>${loanRows}</tbody>
+        </table>` : `<p class="mc-pdf-empty">${esc(L.noData)}</p>`}
+      </section>` : ''}
+
+      ${includeCash ? `<section class="mc-pdf-sec">
+        <h2>${esc(L.secCash)} (${periodMovs.length})</h2>
+        ${movRows ? `<table class="mc-pdf-table">
+          <thead><tr><th>${esc(L.colDate)}</th><th>${esc(L.colKind)}</th><th>${esc(L.colConcept)}</th><th class="num">${esc(L.colAmt)}</th></tr></thead>
+          <tbody>${movRows}</tbody>
+        </table>` : `<p class="mc-pdf-empty">${esc(L.noData)}</p>`}
+      </section>` : ''}
+
+      <footer class="mc-pdf-footer">${esc(L.footer)}</footer>
+    </div>`;
+  }
+
+  function printExecutiveReport(opts) {
+    const htmlBody = buildExecutiveReportHtml(opts);
+    let sheet = document.getElementById('mcPrintSheet');
+    if (sheet) sheet.remove();
+    sheet = document.createElement('div');
+    sheet.id = 'mcPrintSheet';
+    sheet.className = 'mc-print-sheet';
+    sheet.innerHTML = htmlBody;
+    document.body.appendChild(sheet);
+
+    const cleanup = () => {
+      const el = document.getElementById('mcPrintSheet');
+      if (el) el.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    setTimeout(() => {
+      window.print();
+      setTimeout(cleanup, 4000);
+    }, 80);
+  }
+
+  function downloadExecutiveReportHtml(opts) {
+    const body = buildExecutiveReportHtml(opts);
+    const fullDoc = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reporte Ejecutivo — Mi Cartera</title><style>
+      body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px;color:#0f172a;background:#fff}
+      .mc-pdf-doc{max-width:860px;margin:0 auto}
+      .mc-pdf-header{border-bottom:2px solid #4f46e5;padding-bottom:14px;margin-bottom:20px}
+      .mc-pdf-brand{font-size:11px;font-weight:800;letter-spacing:.1em;color:#4f46e5}
+      .mc-pdf-header h1{margin:4px 0;font-size:24px;color:#0f172a}
+      .mc-pdf-meta{font-size:12px;color:#64748b}
+      .mc-pdf-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:22px}
+      .mc-pdf-kpi{border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;background:#f8fafc}
+      .mc-pdf-kpi.accent{background:#eef2ff;border-color:#c7d2fe}
+      .mc-pdf-kpi.good b{color:#15803d}
+      .mc-pdf-kpi.bad b,.bad{color:#be123c}
+      .mc-pdf-kpi small{display:block;font-size:11px;color:#64748b;margin-bottom:4px}
+      .mc-pdf-kpi b{font-size:18px;font-variant-numeric:tabular-nums}
+      .mc-pdf-sec{margin-bottom:22px;page-break-inside:avoid}
+      .mc-pdf-sec h2{font-size:15px;margin:0 0 10px;color:#1e293b;border-left:4px solid #4f46e5;padding-left:8px}
+      .mc-pdf-table{width:100%;border-collapse:collapse;font-size:12px}
+      .mc-pdf-table th,.mc-pdf-table td{padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:left}
+      .mc-pdf-table th{background:#f1f5f9;font-weight:700;color:#334155}
+      .mc-pdf-table .num{text-align:right;font-variant-numeric:tabular-nums}
+      .mc-pdf-footer{margin-top:24px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8;text-align:center}
+      @media print{body{padding:0}@page{margin:12mm}}
+    </style></head><body>${body}</body></html>`;
+    const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
+    const stamp = typeof today === 'function' ? today() : 'reporte';
+    const filename = `Reporte-Ejecutivo-MiCartera-${stamp}.html`;
+    if (navigator.share) {
+      try {
+        const f = new File([blob], filename, { type: 'text/html' });
+        if (!navigator.canShare || navigator.canShare({ files: [f] })) {
+          navigator.share({ files: [f], title: 'Reporte Ejecutivo Mi Cartera' }).catch(() => downloadBlob(blob, filename));
+          return;
+        }
+      } catch (_) {}
+    }
+    downloadBlob(blob, filename);
+    notify('Reporte descargado: ábrelo y elige Imprimir → Guardar como PDF');
+  }
+
+  function openExecutiveReportModal() {
+    const curMonth = (typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10)).slice(0, 7);
+    openModal(
+      '📄 Reporte Ejecutivo PDF',
+      `<p class="sub">Genera un resumen profesional listo para guardar en PDF, imprimir o compartir con tu socio.</p>
+       <div class="field">
+         <label for="mcRepPeriod">Periodo del reporte</label>
+         <select id="mcRepPeriod">
+           <option value="month" selected>Mes específico</option>
+           <option value="all">Todo el historial</option>
+         </select>
+       </div>
+       <div class="field" id="mcRepMonthWrap">
+         <label for="mcRepMonth">Mes</label>
+         <input id="mcRepMonth" type="month" value="${curMonth}">
+       </div>
+       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0;cursor:pointer">
+         <input type="checkbox" id="mcRepIncLoans" checked style="width:18px;height:18px;accent-color:var(--accent)">
+         <span>Incluir listado de créditos activos y mora</span>
+       </label>
+       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0 14px;cursor:pointer">
+         <input type="checkbox" id="mcRepIncCash" checked style="width:18px;height:18px;accent-color:var(--accent)">
+         <span>Incluir movimientos de Caja del periodo</span>
+       </label>
+       <div class="drive-actions">
+         <button type="button" class="btn primary" id="mcPrintPdfBtn">🖨️ Guardar en PDF / Imprimir</button>
+         <button type="button" class="btn secondary" id="mcShareHtmlBtn">📤 Compartir / Descargar archivo</button>
+       </div>
+       <p class="sub" style="margin-top:10px">En iPhone: al abrirse la vista de impresión, pulsa el botón <b>Compartir</b> arriba (o pellizca hacia afuera) y elige <b>Guardar en Archivos</b> para guardarlo en PDF.</p>`,
+      'Cerrar',
+      null
+    );
+
+    const periodSel = $('#mcRepPeriod');
+    const monthWrap = $('#mcRepMonthWrap');
+    periodSel?.addEventListener('change', () => {
+      if (monthWrap) monthWrap.style.display = periodSel.value === 'all' ? 'none' : '';
+    });
+
+    const readOpts = () => ({
+      period: periodSel?.value || 'month',
+      monthStr: $('#mcRepMonth')?.value || curMonth,
+      includeLoans: Boolean($('#mcRepIncLoans')?.checked),
+      includeCash: Boolean($('#mcRepIncCash')?.checked),
+    });
+
+    $('#mcPrintPdfBtn')?.addEventListener('click', () => {
+      const opts = readOpts();
+      closeModal();
+      printExecutiveReport(opts);
+    });
+
+    $('#mcShareHtmlBtn')?.addEventListener('click', () => {
+      downloadExecutiveReportHtml(readOpts());
+    });
+  }
+
+
+  /* ------------------------------------------------------------------------
+     6. Calculadora Inversa de Meta de Ganancia ("¿Cuánto necesito prestar?")
+     Calcula el capital necesario en la calle, lo compara con tu cartera
+     activa real y estima créditos y cobro diario requerido.
+     ------------------------------------------------------------------------ */
+  function calculateGoalMetrics({ targetProfit, interestPct, cyclesPerMonth, avgTicket, workDays = 26 }) {
+    const goal = Math.max(0, Number(targetProfit) || 0);
+    const rate = Math.max(0.1, Number(interestPct) || 20) / 100;
+    const cycles = Math.max(0.25, Number(cyclesPerMonth) || 1);
+    const ticket = Math.max(1, Number(avgTicket) || 1000);
+
+    const activeLoans = (typeof normalLoans === 'function' ? normalLoans() : data.loans).filter((l) => balance(l) > 0.005);
+    const currentPrincipal = round(activeLoans.reduce((s, l) => s + Number(l.principal || 0), 0));
+
+    const requiredCapital = round(goal / (rate * cycles));
+    const missingCapital = round(Math.max(0, requiredCapital - currentPrincipal));
+    const progressPct = requiredCapital > 0 ? Math.min(100, Math.round((currentPrincipal / requiredCapital) * 100)) : 0;
+    const totalLoansNeeded = Math.ceil(requiredCapital / ticket);
+    const extraLoansNeeded = Math.max(0, Math.ceil(missingCapital / ticket));
+    const dailyCollectionNeeded = round((requiredCapital * (1 + rate) * cycles) / Math.max(1, workDays));
+
+    return {
+      requiredCapital,
+      currentPrincipal,
+      missingCapital,
+      progressPct,
+      totalLoansNeeded,
+      extraLoansNeeded,
+      dailyCollectionNeeded,
+    };
+  }
+
+  function openGoalCalculatorModal() {
+    const activeLoans = (typeof normalLoans === 'function' ? normalLoans() : data.loans).filter((l) => balance(l) > 0.005);
+    const defaultRate = activeLoans.length
+      ? round(activeLoans.reduce((s, l) => s + Number(l.interest || 0), 0) / activeLoans.length) || 20
+      : 20;
+    const defaultTicket = activeLoans.length
+      ? round(activeLoans.reduce((s, l) => s + Number(l.principal || 0), 0) / activeLoans.length) || 1000
+      : 1000;
+
+    openModal(
+      '🎯 Meta de ganancia mensual',
+      `<p class="sub">Define cuánto quieres ganar al mes y calcula cuánto capital activo necesitas tener en la calle.</p>
+       <div class="field">
+         <label for="mcGoalProfit">Ganancia mensual deseada (R$)</label>
+         <input id="mcGoalProfit" type="number" inputmode="decimal" min="100" step="100" value="5000">
+       </div>
+       <div class="mc-calc-grid">
+         <div class="field" style="margin:0">
+           <label for="mcGoalRate">Interés promedio (%)</label>
+           <input id="mcGoalRate" type="number" inputmode="decimal" min="1" max="300" step="1" value="${defaultRate}">
+         </div>
+         <div class="field" style="margin:0">
+           <label for="mcGoalCycles">Ciclos al mes</label>
+           <select id="mcGoalCycles">
+             <option value="1" selected>1× (cada 30 días)</option>
+             <option value="1.5">1.5× (cada 20 días)</option>
+             <option value="2">2× (cada 15 días)</option>
+             <option value="3">3× (cada 10 días)</option>
+           </select>
+         </div>
+       </div>
+       <div class="field" style="margin-top:8px">
+         <label for="mcGoalTicket">Préstamo promedio por cliente (R$)</label>
+         <input id="mcGoalTicket" type="number" inputmode="decimal" min="50" step="50" value="${defaultTicket}">
+       </div>
+       <div class="mc-day-progress" style="margin:12px 0">
+         <div class="mc-day-progress-head">
+           <div><b>Avance hacia tu meta</b><div class="sub" id="mcGoalSub">—</div></div>
+           <b id="mcGoalPct" style="color:var(--accent)">0%</b>
+         </div>
+         <div class="mc-day-progress-bar"><div class="mc-day-progress-fill" id="mcGoalFill" style="width:4%"></div></div>
+       </div>
+       <div class="mc-calc-grid">
+         <div class="mc-calc-card highlight"><small>Capital necesario</small><div class="mc-calc-val" id="mcGoalReq">—</div></div>
+         <div class="mc-calc-card"><small>Falta colocar</small><div class="mc-calc-val" id="mcGoalMiss">—</div></div>
+         <div class="mc-calc-card"><small>Créditos estimados</small><div class="mc-calc-val" id="mcGoalLoans">—</div></div>
+         <div class="mc-calc-card highlight"><small>Cobro diario meta</small><div class="mc-calc-val" id="mcGoalDaily">—</div></div>
+       </div>`,
+      'Cerrar',
+      null
+    );
+
+    const update = () => {
+      const m = calculateGoalMetrics({
+        targetProfit: $('#mcGoalProfit')?.value,
+        interestPct: $('#mcGoalRate')?.value,
+        cyclesPerMonth: $('#mcGoalCycles')?.value,
+        avgTicket: $('#mcGoalTicket')?.value,
+      });
+      if ($('#mcGoalReq')) $('#mcGoalReq').textContent = money(m.requiredCapital);
+      if ($('#mcGoalMiss')) $('#mcGoalMiss').textContent = money(m.missingCapital);
+      if ($('#mcGoalLoans')) $('#mcGoalLoans').textContent = `${m.totalLoansNeeded} (+${m.extraLoansNeeded})`;
+      if ($('#mcGoalDaily')) $('#mcGoalDaily').textContent = money(m.dailyCollectionNeeded);
+      if ($('#mcGoalPct')) $('#mcGoalPct').textContent = `${m.progressPct}%`;
+      if ($('#mcGoalFill')) $('#mcGoalFill').style.width = `${Math.max(4, m.progressPct)}%`;
+      if ($('#mcGoalSub')) $('#mcGoalSub').textContent = `Capital activo actual: ${money(m.currentPrincipal)}`;
+    };
+
+    ['mcGoalProfit', 'mcGoalRate', 'mcGoalCycles', 'mcGoalTicket'].forEach((fid) => {
+      const el = $('#' + fid);
+      if (el) { el.addEventListener('input', update); el.addEventListener('change', update); }
+    });
+    update();
+  }
+
+
+  /* ------------------------------------------------------------------------
+     7. Simulador de Reinversión Compuesta ("¿Cuánto tendré en 6 o 12 meses?")
+     ------------------------------------------------------------------------ */
+  function simulateReinvestment({ startCapital, monthlyYieldPct, reinvestPct, months }) {
+    let cap = Math.max(0, Number(startCapital) || 0);
+    const rate = Math.max(0, Number(monthlyYieldPct) || 0) / 100;
+    const reinv = Math.min(100, Math.max(0, Number(reinvestPct) || 0)) / 100;
+    const totalMonths = Math.min(36, Math.max(1, parseInt(months, 10) || 6));
+
+    let totalWithdrawn = 0;
+    let totalProfit = 0;
+    const timeline = [];
+    for (let m = 1; m <= totalMonths; m++) {
+      const profit = round(cap * rate);
+      const reinvested = round(profit * reinv);
+      const withdrawn = round(profit - reinvested);
+      cap = round(cap + reinvested);
+      totalWithdrawn = round(totalWithdrawn + withdrawn);
+      totalProfit = round(totalProfit + profit);
+      timeline.push({ month: m, capital: cap, profit, reinvested, withdrawn });
+    }
+    return {
+      finalCapital: cap,
+      totalWithdrawn,
+      totalProfit,
+      totalWealth: round(cap + totalWithdrawn),
+      timeline,
+    };
+  }
+
+  function renderReinvestSvg(timeline) {
+    if (!timeline.length) return '';
+    const W = 320, H = 124, baseY = 98, maxH = 70, padL = 8, padR = 8;
+    const maxVal = Math.max(1, ...timeline.map((x) => x.capital));
+    const step = (W - padL - padR) / timeline.length;
+    const barW = Math.max(8, Math.min(26, step - 4));
+    const bars = timeline.map((x, i) => {
+      const cx = padL + i * step + step / 2;
+      const h = Math.max(5, Math.round((x.capital / maxVal) * maxH));
+      const y = baseY - h;
+      const isLast = i === timeline.length - 1;
+      const fill = isLast ? '#a855f7' : '#6366f1';
+      const showLabel = timeline.length <= 12 || i === 0 || isLast || (i + 1) % 3 === 0;
+      return `<g>
+        <rect x="${(cx - barW / 2).toFixed(1)}" y="${y}" width="${barW.toFixed(1)}" height="${h}" rx="5" fill="${fill}" opacity="${isLast ? '1' : '0.82'}" />
+        ${showLabel ? `<text x="${cx.toFixed(1)}" y="${baseY + 15}" text-anchor="middle" font-size="9" font-weight="${isLast ? '800' : '600'}" fill="currentColor" opacity="${isLast ? '1' : '0.65'}">M${x.month}</text>` : ''}
+      </g>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+      <line x1="6" y1="${baseY}" x2="${W - 6}" y2="${baseY}" stroke="currentColor" stroke-opacity="0.16" stroke-width="1" />
+      ${bars}
+    </svg>`;
+  }
+
+  function openReinvestmentModal() {
+    const activeLoans = (typeof normalLoans === 'function' ? normalLoans() : data.loans).filter((l) => balance(l) > 0.005);
+    const activeCap = round(activeLoans.reduce((s, l) => s + Number(l.principal || 0), 0) + (Number(data.cashBase) || 0));
+    const defaultCap = activeCap > 0 ? activeCap : 5000;
+    const defaultRate = activeLoans.length
+      ? round(activeLoans.reduce((s, l) => s + Number(l.interest || 0), 0) / activeLoans.length) || 20
+      : 20;
+
+    openModal(
+      '📈 Simulador de Reinversión',
+      `<p class="sub">Proyecta cuánto crecerá tu capital si reinviertes tus ganancias mes a mes.</p>
+       <div class="field">
+         <label for="mcReinvCap">Capital inicial (R$)</label>
+         <input id="mcReinvCap" type="number" inputmode="decimal" min="100" step="100" value="${defaultCap}">
+       </div>
+       <div class="mc-calc-grid">
+         <div class="field" style="margin:0">
+           <label for="mcReinvRate">Rendimiento mensual (%)</label>
+           <input id="mcReinvRate" type="number" inputmode="decimal" min="1" max="200" step="1" value="${defaultRate}">
+         </div>
+         <div class="field" style="margin:0">
+           <label for="mcReinvPct">Reinversión (%)</label>
+           <select id="mcReinvPct">
+             <option value="100" selected>100% (todo al capital)</option>
+             <option value="75">75% reinvertido / 25% retiro</option>
+             <option value="50">50% reinvertido / 50% retiro</option>
+             <option value="25">25% reinvertido / 75% retiro</option>
+           </select>
+         </div>
+       </div>
+       <div class="field" style="margin-top:8px">
+         <label for="mcReinvMonths">Horizonte de tiempo</label>
+         <select id="mcReinvMonths">
+           <option value="3">3 meses</option>
+           <option value="6" selected>6 meses</option>
+           <option value="12">12 meses (1 año)</option>
+           <option value="18">18 meses</option>
+           <option value="24">24 meses (2 años)</option>
+         </select>
+       </div>
+       <div class="mc-calc-grid" style="margin-top:12px">
+         <div class="mc-calc-card highlight"><small>Capital final</small><div class="mc-calc-val" id="mcReinvFinal">—</div></div>
+         <div class="mc-calc-card"><small>Ganancia retirada</small><div class="mc-calc-val" id="mcReinvWith">—</div></div>
+       </div>
+       <div class="mc-chart-card" style="padding:12px;margin:10px 0">
+         <div class="sub" style="margin-bottom:6px">Evolución mensual del capital</div>
+         <div id="mcReinvChart"></div>
+       </div>
+       <details class="drive-advanced">
+         <summary>Ver tabla mes a mes</summary>
+         <div id="mcReinvTable" style="max-height:220px;overflow-y:auto;margin-top:8px"></div>
+       </details>`,
+      'Cerrar',
+      null
+    );
+
+    const update = () => {
+      const res = simulateReinvestment({
+        startCapital: $('#mcReinvCap')?.value,
+        monthlyYieldPct: $('#mcReinvRate')?.value,
+        reinvestPct: $('#mcReinvPct')?.value,
+        months: $('#mcReinvMonths')?.value,
+      });
+      if ($('#mcReinvFinal')) $('#mcReinvFinal').textContent = money(res.finalCapital);
+      if ($('#mcReinvWith')) $('#mcReinvWith').textContent = money(res.totalWithdrawn);
+      if ($('#mcReinvChart')) $('#mcReinvChart').innerHTML = renderReinvestSvg(res.timeline);
+      if ($('#mcReinvTable')) {
+        $('#mcReinvTable').innerHTML = res.timeline.map((r) => `
+          <div class="mc-queue-row" style="padding:6px 0;font-size:12px">
+            <div><b>Mes ${r.month}</b><div class="sub">Ganancia: ${money(r.profit)}${r.withdrawn > 0 ? ` · Retiro: ${money(r.withdrawn)}` : ''}</div></div>
+            <b>${money(r.capital)}</b>
+          </div>
+        `).join('');
+      }
+    };
+
+    ['mcReinvCap', 'mcReinvRate', 'mcReinvPct', 'mcReinvMonths'].forEach((fid) => {
+      const el = $('#' + fid);
+      if (el) { el.addEventListener('input', update); el.addEventListener('change', update); }
+    });
+    update();
+  }
+
+  /* ------------------------------------------------------------------------
+     8. Reparto Automático para Socios / Inversionistas (Porcentajes %)
+     ------------------------------------------------------------------------ */
+  const PARTNERS_KEY = 'micartera.partners.v1';
+
+  function getPartners() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(PARTNERS_KEY) || '[]');
+      return Array.isArray(arr) ? arr.filter((x) => x && typeof x.name === 'string') : [];
+    } catch (_) { return []; }
+  }
+
+  function savePartners(list) {
+    try { localStorage.setItem(PARTNERS_KEY, JSON.stringify(list)); } catch (_) {}
+  }
+
+  function estimateMonthlyRealizedInterest(monthStr) {
+    const targetMonth = /^\d{4}-\d{2}$/.test(monthStr) ? monthStr : (typeof today === 'function' ? today().slice(0, 7) : '');
+    let estInterest = 0;
+    for (const p of data.payments || []) {
+      if (!String(p.date || '').startsWith(targetMonth)) continue;
+      const l = loan(p.loanId);
+      if (!l) continue;
+      const tot = total(l);
+      const ratio = tot > 0 ? Math.max(0, (tot - Number(l.principal || 0)) / tot) : 0;
+      estInterest += Number(p.amount || 0) * ratio;
+    }
+    return round(estInterest);
+  }
+
+  function computePartnerSplit(profitPool, partnersList) {
+    const pool = Math.max(0, Number(profitPool) || 0);
+    const list = Array.isArray(partnersList) ? partnersList : getPartners();
+    let usedPct = 0;
+    const rows = list.map((ptn) => {
+      const pct = Math.max(0, Math.min(100, Number(ptn.pct) || 0));
+      usedPct += pct;
+      return {
+        id: ptn.id,
+        name: ptn.name,
+        capital: round(Number(ptn.capital) || 0),
+        pct,
+        payout: round(pool * (pct / 100)),
+      };
+    });
+    const ownerPct = round(Math.max(0, 100 - usedPct));
+    const totalPartnersPayout = round(rows.reduce((s, r) => s + r.payout, 0));
+    const ownerPayout = round(Math.max(0, pool - totalPartnersPayout));
+    return { pool, usedPct: round(usedPct), ownerPct, totalPartnersPayout, ownerPayout, rows };
+  }
+
+  function openPartnersModal() {
+    const curMonth = (typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10)).slice(0, 7);
+    const estProfit = estimateMonthlyRealizedInterest(curMonth);
+
+    const renderBody = (profitVal) => {
+      const partners = getPartners();
+      const split = computePartnerSplit(profitVal, partners);
+      const listHtml = split.rows.length
+        ? split.rows.map((r) => `
+            <div class="mc-queue-row">
+              <div>
+                <b>${esc(r.name)}</b> <span class="pill">${r.pct}%</span>
+                <div class="sub">Aporte: ${money(r.capital)}</div>
+              </div>
+              <div style="text-align:right">
+                <b style="color:var(--green)">${money(r.payout)}</b>
+                <div><button type="button" class="btn ghost small" style="margin-top:4px;min-height:28px;padding:2px 8px" data-del-partner="${esc(r.id)}">Quitar</button></div>
+              </div>
+            </div>
+          `).join('')
+        : `<div class="note">Agrega un socio o inversionista abajo para calcular su reparto automático.</div>`;
+
+      const outBox = $('#mcPartnersSplitBox');
+      if (outBox) {
+        outBox.innerHTML = `
+          <div class="mc-calc-grid" style="margin:10px 0">
+            <div class="mc-calc-card highlight"><small>Tu parte (${split.ownerPct}%)</small><div class="mc-calc-val">${money(split.ownerPayout)}</div></div>
+            <div class="mc-calc-card"><small>Socios (${split.usedPct}%)</small><div class="mc-calc-val">${money(split.totalPartnersPayout)}</div></div>
+          </div>
+          ${split.usedPct > 100 ? `<div class="note" style="color:var(--red)">⚠ Los porcentajes suman ${split.usedPct}% (superan el 100%).</div>` : ''}
+          <div>${listHtml}</div>
+        `;
+      }
+      return split;
+    };
+
+    openModal(
+      '🤝 Socios y Reparto de Ganancias',
+      `<p class="sub">Calcula automáticamente cuánto corresponde a cada socio según la ganancia del periodo.</p>
+       <div class="field">
+         <label for="mcPartnerProfit">Ganancia a repartir (R$)</label>
+         <input id="mcPartnerProfit" type="number" inputmode="decimal" min="0" step="50" value="${estProfit > 0 ? estProfit : 3000}">
+         <div class="sub">Interés estimado cobrado en ${curMonth}: <b>${money(estProfit)}</b></div>
+       </div>
+       <div id="mcPartnersSplitBox"></div>
+       <div class="card" style="margin:12px 0;padding:12px">
+         <div class="cardtitle" style="font-size:14px;margin-bottom:8px">＋ Agregar socio / inversionista</div>
+         <div class="field" style="margin-bottom:8px"><label for="mcPtnName">Nombre</label><input id="mcPtnName" type="text" maxlength="50" placeholder="Ej.: Socio Carlos"></div>
+         <div class="mc-calc-grid">
+           <div class="field" style="margin:0"><label for="mcPtnCap">Aporte (R$)</label><input id="mcPtnCap" type="number" inputmode="decimal" min="0" step="100" value="0"></div>
+           <div class="field" style="margin:0"><label for="mcPtnPct">% Ganancia</label><input id="mcPtnPct" type="number" inputmode="decimal" min="1" max="100" step="1" value="50"></div>
+         </div>
+         <button type="button" class="btn secondary" id="mcAddPartnerBtn" style="width:100%;margin-top:10px">＋ Guardar socio</button>
+       </div>
+       <button type="button" class="btn mc-btn-wa" id="mcSharePartnersBtn" style="width:100%">💬 Compartir liquidación por WhatsApp</button>`,
+      'Cerrar',
+      null
+    );
+
+    const profitInput = $('#mcPartnerProfit');
+    let latestSplit = renderBody(profitInput?.value || 0);
+    profitInput?.addEventListener('input', () => { latestSplit = renderBody(profitInput.value); });
+
+    $('#mcPartnersSplitBox')?.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-del-partner]');
+      if (!del) return;
+      const pid = del.getAttribute('data-del-partner');
+      savePartners(getPartners().filter((x) => x.id !== pid));
+      latestSplit = renderBody(profitInput?.value || 0);
+      notify('Socio eliminado');
+    });
+
+    $('#mcAddPartnerBtn')?.addEventListener('click', () => {
+      const name = String($('#mcPtnName')?.value || '').trim();
+      const capital = Math.max(0, Number($('#mcPtnCap')?.value) || 0);
+      const pct = Math.max(0, Math.min(100, Number($('#mcPtnPct')?.value) || 0));
+      if (!name || pct <= 0) { notify('Escribe un nombre y porcentaje válido.'); return; }
+      const list = getPartners();
+      list.push({ id: 'ptn_' + Date.now().toString(36), name, capital, pct });
+      savePartners(list);
+      if ($('#mcPtnName')) $('#mcPtnName').value = '';
+      latestSplit = renderBody(profitInput?.value || 0);
+      notify(`Socio «${name}» agregado (${pct}%)`);
+    });
+
+    $('#mcSharePartnersBtn')?.addEventListener('click', () => {
+      const lang = window.MiCarteraEnhancements?.getMsgLang?.() || 'pt';
+      const s = latestSplit;
+      const header = lang === 'pt' ? `🤝 *Divisão de Lucros — ${curMonth}*`
+        : lang === 'en' ? `🤝 *Profit Split — ${curMonth}*`
+        : `🤝 *Reparto de Ganancias — ${curMonth}*`;
+      const lines = [
+        header,
+        `${lang === 'pt' ? 'Lucro total' : lang === 'en' ? 'Total profit' : 'Ganancia total'}: *${money(s.pool)}*`,
+        ...s.rows.map((r) => `• ${r.name} (${r.pct}%): *${money(r.payout)}*`),
+        `• ${lang === 'pt' ? 'Sua parte' : lang === 'en' ? 'Owner share' : 'Tu parte'} (${s.ownerPct}%): *${money(s.ownerPayout)}*`,
+      ];
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer');
+    });
+  }
+
+  // Inyectar barra de herramientas ejecutivas en Gráficos (PDF, Meta, Reinversión, Socios)
+  const origRenderChartsPro = renderCharts;
+  renderCharts = function () {
+    origRenderChartsPro();
+    const root = $('#charts');
+    if (root && !root.querySelector('.mc-exec-report-card')) {
+      root.insertAdjacentHTML(
+        'afterbegin',
+        `<div class="card mc-exec-report-card" style="margin-bottom:12px">
+          <div class="cardtitle" style="margin-bottom:10px">🚀 Herramientas Financieras</div>
+          <div class="mc-export-grid" style="margin-top:0">
+            <button type="button" class="btn primary small" data-action="mc-exec-report">📄 Reporte PDF</button>
+            <button type="button" class="btn secondary small" data-action="mc-goal-calc">🎯 Meta Mensual</button>
+            <button type="button" class="btn secondary small" data-action="mc-reinvest-calc">📈 Reinversión</button>
+            <button type="button" class="btn secondary small" data-action="mc-partners-split">🤝 Socios (%)</button>
+          </div>
+        </div>`
+      );
+    }
+  };
+
   const origQuickMenuPro = openQuickMenu;
   openQuickMenu = function () {
     origQuickMenuPro();
     const list = $('#modalRoot .menu-list');
     if (list) {
-      list.insertAdjacentHTML('beforeend', `${btn('❖ Generar QR Code Pix', 'mc-pix-qr:', 'menu-choice')}`);
+      list.insertAdjacentHTML('beforeend', `${btn('❖ Generar QR Code Pix', 'mc-pix-qr:', 'menu-choice')}${btn('📄 Reporte Ejecutivo PDF', 'mc-exec-report', 'menu-choice')}${btn('🎯 Calculadora de meta mensual', 'mc-goal-calc', 'menu-choice')}${btn('📈 Simulador de reinversión', 'mc-reinvest-calc', 'menu-choice')}${btn('🤝 Socios y reparto (%)', 'mc-partners-split', 'menu-choice')}`);
     }
   };
 
@@ -965,11 +1737,15 @@
     if (action.startsWith('mc-visual-receipt:')) { openVisualReceiptModal(action.slice(18)); return; }
     if (action === 'mc-route-order') { closeModal(); openRouteOrderModal(); return; }
     if (action === 'mc-open-maps-route') { openMapsRouteForClients(); return; }
+    if (action === 'mc-exec-report') { closeModal(); openExecutiveReportModal(); return; }
+    if (action === 'mc-goal-calc') { closeModal(); openGoalCalculatorModal(); return; }
+    if (action === 'mc-reinvest-calc') { closeModal(); openReinvestmentModal(); return; }
+    if (action === 'mc-partners-split') { closeModal(); openPartnersModal(); return; }
     return origActionPro(action);
   };
 
   window.MiCarteraProTools = {
-    version: '4.2.2',
+    version: '4.6.0',
     crc16Ccitt,
     buildPixBrCode,
     encodeQrMatrix,
@@ -978,5 +1754,14 @@
     openVisualReceiptModal,
     openRouteOrderModal,
     openMapsRouteForClients,
+    installmentProgress,
+    buildExecutiveReportHtml,
+    openExecutiveReportModal,
+    calculateGoalMetrics,
+    openGoalCalculatorModal,
+    simulateReinvestment,
+    openReinvestmentModal,
+    computePartnerSplit,
+    openPartnersModal,
   };
 })();
